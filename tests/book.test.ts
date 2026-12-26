@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import sharp from "sharp";
 import { encodeCard, example } from "../lib/card";
@@ -112,4 +113,15 @@ test("storage quota errors and unreadable local entries never overwrite the book
     assert.throws(() => restoreBook(store, [work]));
     assert.equal(store.getItem(BOOK), broken);
   }
+});
+
+test("the published sample stays compatible with the Wavecard v1 backup reader", () => {
+  const sample = readFileSync(new URL("../examples/wavecard-sample.json", import.meta.url), "utf8");
+  assert.deepEqual(
+    parseBackup(sample).map((card) => [card.name, card.email, card.design]),
+    [
+      ["김수연", "su@example.org", "geometric"],
+      ["이하늘", "sky@example.org", "dark"],
+    ],
+  );
 });
