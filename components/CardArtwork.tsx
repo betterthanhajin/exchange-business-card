@@ -118,10 +118,12 @@ export function CardArtwork({
   design,
   name,
   small = false,
+  hasPortrait = false,
 }: {
   design: Design;
   name: string;
   small?: boolean;
+  hasPortrait?: boolean;
 }) {
   return (
     <>
@@ -148,7 +150,7 @@ export function CardArtwork({
           </g>
         )}
       </svg>
-      {design === "monogram" && (
+      {design === "monogram" && !hasPortrait && (
         <span className="initial" aria-hidden="true">
           {initial(name)}
         </span>

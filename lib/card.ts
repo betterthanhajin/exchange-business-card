@@ -1,3 +1,5 @@
+import { ASCII_CARD, MAX_PAYLOAD_SIZE, base64url, isThumbnail, type MediaSlot } from "./card-media";
+
 export const limits = {
   name: 24,
   role: 38,
@@ -10,7 +12,10 @@ export const limits = {
 // These indexes are part of the shared format. Append new entries, never reorder.
 export const designs = ["wave", "minimal", "monogram", "geometric", "gradient", "dark"] as const;
 export type Design = (typeof designs)[number];
-export type Card = Record<keyof typeof limits, string> & { theme: number; design: Design };
+export type Card = Record<keyof typeof limits, string> & {
+  theme: number;
+  design: Design;
+} & Partial<Record<MediaSlot, string>>;
 
 export const colors = ["#2954ef", "#20242c", "#f05e38", "#168777", "#9461df"];
 export const blank: Card = {
@@ -70,6 +75,12 @@ export function parseCard(input: unknown): Card | null {
       return null;
     card[key] = value.trim();
   }
+  for (const slot of ["logo", "portrait"] as const) {
+    const image = data[slot];
+    if (image === undefined) continue;
+    if (!isThumbnail(image)) return null;
+    card[slot] = image;
+  }
   const { theme, design: requested = "wave" } = data;
   const design = designs.find((id) => id === requested);
   if (!design) return null;
@@ -92,19 +103,17 @@ const INKS_PER_DESIGN = 10;
 export function encodeCard(card: Card) {
   const style = designs.indexOf(card.design) * INKS_PER_DESIGN + card.theme;
   const bytes = new TextEncoder().encode(JSON.stringify([style, ...fields.map((k) => card[k])]));
-  return (
-    "W1." +
-    btoa(String.fromCharCode(...bytes))
-      .replaceAll("+", "-")
-      .replaceAll("/", "_")
-      .replace(/=+$/, "")
-  );
+  const text = base64url(bytes);
+  if (!card.logo && !card.portrait) return "W1." + text;
+  return ["W2", text, card.logo || "-", card.portrait || "-"].join(".");
 }
 
 export function decodeCard(payload: string): Card | null {
-  if (payload.length > 1600 || !/^W1\.[\w-]+$/.test(payload)) return null;
+  if (payload.length > MAX_PAYLOAD_SIZE || !ASCII_CARD.test(payload)) return null;
   try {
-    const raw = atob(payload.slice(3).replaceAll("-", "+").replaceAll("_", "/"));
+    const [version, text, logo, portrait] = payload.split(".");
+    if (version === "W2" && logo === "-" && portrait === "-") return null;
+    const raw = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
     const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
     const values: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!Array.isArray(values) || values.length !== fields.length + 1) return null;
@@ -114,6 +123,8 @@ export function decodeCard(payload: string): Card | null {
     if (!design) return null;
     return parseCard({
       theme: style % INKS_PER_DESIGN,
+      logo: logo === "-" ? undefined : logo,
+      portrait: portrait === "-" ? undefined : portrait,
       design,
       ...Object.fromEntries(fields.map((key, i) => [key, values[i + 1]])),
     });

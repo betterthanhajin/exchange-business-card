@@ -1,5 +1,8 @@
 import { FormEvent, useState } from "react";
 import { blank, Card, example, limits, parseCard, encodeCard } from "@/lib/card";
+import { MAX_PAYLOAD_SIZE, type MediaSlot } from "@/lib/card-media";
+import { prepareThumbnail } from "@/lib/prepare-thumbnail";
+import { CardImages } from "./CardImages";
 import { DesignPicker, Palette } from "./BusinessCard";
 
 const inputs = [
@@ -28,6 +31,29 @@ export function CardEditor({
   const [pending, setPending] = useState<File | null>(null);
   const [reset, setReset] = useState(false);
 
+  const [processing, setProcessing] = useState<MediaSlot | null>(null);
+  const busy = uploading || processing !== null;
+
+  async function changeImage(slot: MediaSlot, file?: File) {
+    setError("");
+    if (!file) {
+      setDraft((current) => ({ ...current, [slot]: undefined }));
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) return setError("12MB 이하의 사진을 선택해 주세요.");
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type))
+      return setError("JPG, PNG, WebP 사진을 선택해 주세요.");
+    setProcessing(slot);
+    try {
+      const image = await prepareThumbnail(file, slot);
+      setDraft((current) => ({ ...current, [slot]: image }));
+    } catch {
+      setError("이미지를 읽을 수 없어요. JPG, PNG 또는 WebP로 다시 선택해 주세요.");
+    } finally {
+      setProcessing(null);
+    }
+  }
+
   async function upload(file: File) {
     if (file.size > 4 * 1024 * 1024) return setError("4MB 이하의 이미지를 선택해 주세요.");
     setError("");
@@ -49,14 +75,18 @@ export function CardEditor({
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (processing) return;
     if (pending || uploading)
       return setError("선택한 사진을 공개 업로드하거나 선택을 취소해 주세요.");
     if (!draft.name.trim()) return setError("이름을 입력해 주세요.");
     if (![draft.phone, draft.email, draft.web, draft.photo].some((v) => v.trim()))
       return setError("연락처를 한 가지 이상 입력해 주세요.");
     const next = parseCard(draft);
-    if (!next || encodeCard(next).length > 1600)
-      return setError("전화번호, 이메일과 웹사이트 주소가 올바른지 확인해 주세요.");
+    if (!next) return setError("전화번호, 이메일과 웹사이트 주소가 올바른지 확인해 주세요.");
+    if (encodeCard(next).length > MAX_PAYLOAD_SIZE)
+      return setError(
+        "명함에 담을 내용이 너무 많아요. 긴 링크를 줄이거나 이미지 하나를 빼 주세요.",
+      );
     save(next);
   }
 
@@ -67,7 +97,7 @@ export function CardEditor({
         <button
           type="button"
           className="text-button"
-          disabled={uploading}
+          disabled={busy}
           onClick={() => {
             setPending(null);
             setDraft({ ...blank, theme: draft.theme, design: draft.design });
@@ -79,6 +109,7 @@ export function CardEditor({
         </button>
       </div>
       <DesignPicker card={draft} onChange={(design) => setDraft({ ...draft, design })} />
+      <CardImages card={draft} busy={busy} pending={processing} change={changeImage} />
       <div className="fields">
         {inputs.map(([key, label, type, auto]) => (
           <label key={key}>
@@ -107,7 +138,7 @@ export function CardEditor({
               type="file"
               aria-label="명함 사진 선택"
               accept="image/png,image/jpeg,image/webp"
-              disabled={uploading}
+              disabled={busy}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) {
@@ -123,7 +154,7 @@ export function CardEditor({
                 <button
                   type="button"
                   className="secondary"
-                  disabled={uploading}
+                  disabled={busy}
                   onClick={() => {
                     setPending(null);
                     setError("");
@@ -134,7 +165,7 @@ export function CardEditor({
                 <button
                   type="button"
                   className="primary"
-                  disabled={uploading}
+                  disabled={busy}
                   onClick={() => void upload(pending)}
                 >
                   공개 업로드
@@ -156,8 +187,8 @@ export function CardEditor({
       <p className={error ? "error" : ""} role="status">
         {error || "이름과 연락처 한 가지를 입력하세요. 이 브라우저에 저장돼요."}
       </p>
-      <button type="submit" className="primary" disabled={uploading || Boolean(pending)}>
-        {uploading ? "사진 업로드 중" : "저장하기"}
+      <button type="submit" className="primary" disabled={busy || Boolean(pending)}>
+        {uploading ? "사진 업로드 중" : processing ? "이미지 처리 중" : "저장하기"}
       </button>
       {clear && (
         <button

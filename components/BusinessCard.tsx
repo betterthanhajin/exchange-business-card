@@ -1,3 +1,5 @@
+import Image from "next/image";
+import { thumbnailURL } from "@/lib/card-media";
 import { Globe, Mail, Phone } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Card, colors, designs, type Design } from "@/lib/card";
@@ -63,21 +65,42 @@ export function BusinessCard({ card }: { card: Card }) {
       data-design={card.design}
       style={{ "--ink": colors[card.theme] } as CSSProperties}
     >
-      <CardArtwork design={card.design} name={card.name} />
+      <CardArtwork design={card.design} name={card.name} hasPortrait={Boolean(card.portrait)} />
+      {card.portrait && (
+        <Image
+          src={thumbnailURL(card.portrait)}
+          alt="프로필 사진"
+          className="portrait"
+          unoptimized
+          width={96}
+          height={96}
+        />
+      )}
       <div className="studio">
-        <svg viewBox="0 0 36 36" aria-hidden="true">
-          {Array.from({ length: 12 }, (_, i) => (
-            <rect
-              key={i}
-              x="16"
-              y="0"
-              width="4"
-              height="14"
-              fill="currentColor"
-              transform={"rotate(" + i * 30 + " 18 18)"}
-            />
-          ))}
-        </svg>
+        {card.logo ? (
+          <Image
+            src={thumbnailURL(card.logo)}
+            alt="로고"
+            className="logo"
+            unoptimized
+            width={64}
+            height={64}
+          />
+        ) : (
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            {Array.from({ length: 12 }, (_, i) => (
+              <rect
+                key={i}
+                x="16"
+                y="0"
+                width="4"
+                height="14"
+                fill="currentColor"
+                transform={"rotate(" + i * 30 + " 18 18)"}
+              />
+            ))}
+          </svg>
+        )}
         <span>{card.company}</span>
       </div>
       <div className="identity">

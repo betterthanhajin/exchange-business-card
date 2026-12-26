@@ -1,12 +1,12 @@
+import { ASCII_CARD, MAX_PAYLOAD_SIZE } from "./card-media";
+
 // Quiet sends and receives whole frames and validates each with the profile's CRC.
 const FRAME_SIZE = 34;
 const HEADER_SIZE = 8;
 const BODY_SIZE = FRAME_SIZE - HEADER_SIZE;
-const MAX_PAYLOAD_SIZE = 1600;
 const MAX_FRAMES = Math.ceil(MAX_PAYLOAD_SIZE / BODY_SIZE);
 const MAX_TRANSFERS = 8;
 const MAGIC = 0x5741; // WA
-const ASCII_CARD = /^W1\.[A-Za-z0-9_-]+$/;
 
 export function framePayload(payload: string, id: number, frameLength: number): ArrayBuffer[] {
   if (!ASCII_CARD.test(payload) || payload.length > MAX_PAYLOAD_SIZE) {

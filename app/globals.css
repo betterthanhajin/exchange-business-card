@@ -360,7 +360,7 @@ h3 {
 .paper .contact-lines > div {
   min-width: 0;
 }
-.paper:not([data-design="wave"]) .studio:has(span:empty) {
+.paper:not([data-design="wave"]) .studio:has(span:empty):not(:has(.logo)) {
   display: none;
 }
 .paper .contact-lines:has(> div:nth-child(4)) {
@@ -454,7 +454,7 @@ h3 {
 [data-design="geometric"] .contact-lines {
   max-width: 50%;
 }
-[data-design="geometric"] .studio::before {
+[data-design="geometric"] .studio:not(:has(.logo))::before {
   content: "";
   width: 4.3cqw;
   height: 4.3cqw;
@@ -514,6 +514,44 @@ h3 {
   );
 }
 
+.paper .logo {
+  width: 8cqw;
+  height: 8cqw;
+  flex: none;
+  object-fit: contain;
+}
+.paper .portrait {
+  position: absolute;
+  width: 25%;
+  height: auto;
+  aspect-ratio: 1;
+  left: 79.5%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 0.65cqw white,
+    0 1cqw 3cqw #14254328;
+}
+[data-design="gradient"]:has(.portrait) .identity {
+  max-width: 56%;
+}
+[data-design="minimal"] .portrait {
+  width: 16%;
+  left: 13%;
+  top: 20%;
+}
+[data-design="minimal"]:has(.portrait) .art circle {
+  display: none;
+}
+[data-design="monogram"] .portrait {
+  width: 21%;
+  left: 19.25%;
+}
+[data-design="dark"] .logo {
+  background: white;
+  border-radius: 1cqw;
+}
 .design-picker {
   container-type: inline-size;
   display: grid;
@@ -872,6 +910,65 @@ dialog::backdrop {
 }
 .guide h3 {
   margin: 20px 0 6px;
+}
+.card-images {
+  margin-top: 12px;
+}
+.image-preview {
+  max-width: 285px;
+  margin: 12px auto 16px;
+}
+.image-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.image-fields > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.image-fields label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 5px;
+  flex: 1;
+  font-size: 13px;
+  cursor: pointer;
+}
+.image-fields label:focus-within {
+  outline: 2px solid var(--accent);
+}
+.image-fields input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.image-fields svg {
+  width: 16px;
+  height: 16px;
+}
+.card-images small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 7px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+@media (max-width: 370px) {
+  .image-fields {
+    gap: 6px;
+  }
+  .image-fields > div:has(button) label svg {
+    display: none;
+  }
 }
 .fields {
   display: grid;

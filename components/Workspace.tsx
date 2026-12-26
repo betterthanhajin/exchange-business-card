@@ -20,6 +20,7 @@ import {
 import { blank, Card, colors, decodeCard, encodeCard, example, vCard } from "@/lib/card";
 import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
 import { Exchange, QR, PrintableQR } from "./Exchange";
+import { MAX_PAYLOAD_SIZE } from "@/lib/card-media";
 import { CardEditor } from "./CardEditor";
 
 const OWN = "wavecard.own";
@@ -255,7 +256,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   }
   function restyle(change: Pick<Card, "design"> | Pick<Card, "theme">) {
     const styled = { ...me, ...change };
-    if (encodeCard(styled).length > 1600) {
+    if (encodeCard(styled).length > MAX_PAYLOAD_SIZE) {
       setNotice("명함 내용이 너무 길어요. 연락처나 링크를 줄인 뒤 다시 선택하세요.");
       return;
     }

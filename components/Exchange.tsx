@@ -100,7 +100,11 @@ function Share({ link, expand }: Pick<Props, "link" | "expand">) {
           <Maximize2 size={16} />
         </button>
       </div>
-      <p>상대방에게 QR 코드를 보여 주세요.</p>
+      <p>
+        {link.length > 350
+          ? "QR 코드를 눌러 크게 보여 주세요."
+          : "상대방에게 QR 코드를 보여 주세요."}
+      </p>
       <div className="actions">
         <button className="primary" disabled={!link} onClick={copy} aria-live="polite">
           {status === "copied" ? (
@@ -253,6 +257,9 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
     if (phase === "loading") return "소리 전송을 준비하고 있어요.";
     if (phase === "failed") return "소리 전송 기능을 불러오지 못했어요.";
     if (phase === "asking") return "마이크 사용을 허용해 주세요.";
+    if (phase === "active" && sending && payload.startsWith("W2.")) {
+      return "이미지도 보내고 있어요. 재생이 끝날 때까지 두 기기를 가까이 두세요.";
+    }
     if (phase === "active")
       return sending
         ? "신호를 보내고 있어요. 두 기기를 가까이 두세요."
