@@ -1,0 +1,100 @@
+export const limits = { name: 24, role: 38, company: 38, phone: 26, email: 90, web: 160, photo: 240 };
+export type Card = Record<keyof typeof limits, string> & { theme: number };
+
+export const colors = ["#2954ef", "#20242c", "#f05e38", "#168777", "#9461df"];
+export const blank: Card = { name: "", company: "", role: "", phone: "", email: "", web: "", theme: 0, photo: "" };
+export const example: Card = {
+  ...blank, name: "한서윤", role: "Product Designer", company: "Studio Wave",
+  phone: "010-0000-0000", email: "seoyun@example.com", web: "https://example.com",
+};
+
+function safeUrl(value: string, photo = false) {
+  if (!value) return "";
+  const link = !photo && !value.includes(":") ? "https://" + value : value;
+  try {
+    const url = new URL(link);
+    if (!/^https?:\/\//i.test(link) || !url.hostname.includes(".") ||
+        (photo && url.protocol !== "https:") || url.username || url.password ||
+        /[\s\\]/.test(link) || link.length > (photo ? limits.photo : limits.web)) return null;
+    return link;
+  } catch {
+    return null;
+  }
+}
+
+const fields = Object.keys(limits) as (keyof typeof limits)[];
+export function parseCard(input: unknown): Card | null {
+  if (typeof input !== "object" || !input) return null;
+  const data = input as Record<string, unknown>;
+  const card = { ...blank };
+  for (const key of fields) {
+    const value = data[key];
+    if (typeof value !== "string" || value.length > limits[key] ||
+        /[\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/u.test(value)) return null;
+    card[key] = value.trim();
+  }
+  const { theme } = data;
+  if (typeof theme !== "number" || !Number.isInteger(theme) || !colors[theme]) return null;
+  const web = safeUrl(card.web);
+  if (web === null || safeUrl(card.photo, true) === null || !card.name) return null;
+  if (card.phone && (!/^\+?[\d ()-]+$/.test(card.phone) || card.phone.replace(/\D/g, "").length < 5)) return null;
+  if (card.email && !/^[^\s@?&#,;:]+@[^\s@?&#,;:]+\.[^\s@?&#,;:]+$/.test(card.email)) return null;
+  if (!(card.phone || card.email || web || card.photo)) return null;
+  return { ...card, theme, web };
+}
+
+// Version 1 uses a fixed field order to keep QR codes small and audio transmissions short.
+export function encodeCard(card: Card) {
+  const bytes = new TextEncoder().encode(JSON.stringify([card.theme, ...fields.map(k => card[k])]));
+  return "W1." + btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+export function decodeCard(payload: string): Card | null {
+  if (payload.length > 1600 || !/^W1\.[\w-]+$/.test(payload)) return null;
+  try {
+    const raw = atob(payload.slice(3).replaceAll("-", "+").replaceAll("_", "/"));
+    const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+    const values: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (!Array.isArray(values) || values.length !== fields.length + 1) return null;
+    return parseCard({ theme: values[0], ...Object.fromEntries(fields.map((key, i) => [key, values[i+1]])) });
+  } catch {
+    return null;
+  }
+}
+
+export function readLink(value: string) {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? decodeCard(url.hash.slice(1)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function fold(line: string) {
+  const encoder = new TextEncoder();
+  let length = 0;
+  let result = "";
+  for (const char of line) {
+    const size = encoder.encode(char).length;
+    if (length + size > 75) {
+      result += "\r\n ";
+      length = 1;
+    }
+    result += char;
+    length += size;
+  }
+  return result;
+}
+
+export function vCard(card: Card) {
+  const escape = (s: string) => s.replace(/[\\,;]/g, "\\$&").replace(/\r\n|\r|\n/g, "\\n");
+  return [
+    "BEGIN:VCARD", "VERSION:3.0", "FN:" + escape(card.name), "N:" + escape(card.name) + ";;;;",
+    card.company && "ORG:" + escape(card.company),
+    card.role && "TITLE:" + escape(card.role),
+    card.phone && "TEL;TYPE=CELL:" + card.phone,
+    card.email && "EMAIL;TYPE=INTERNET:" + card.email,
+    card.web && "URL:" + card.web, "END:VCARD",
+  ].filter(Boolean).map(fold).join("\r\n") + "\r\n";
+}
