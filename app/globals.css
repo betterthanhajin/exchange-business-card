@@ -907,11 +907,23 @@ footer {
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 24px;
 }
-.grid button {
+.book-item {
+  min-width: 0;
+}
+.folder-row > .danger {
+  margin: 0;
+}
+.folder-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.grid .book-card {
+  width: 100%;
   box-shadow: 0 6px 26px #30427117;
   border-radius: 14px;
 }
-.grid button:hover {
+.grid .book-card:hover {
   box-shadow: 0 6px 30px #30427135;
 }
 body:has(dialog[open]) {

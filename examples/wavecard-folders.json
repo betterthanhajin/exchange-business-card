@@ -1,0 +1,16 @@
+{
+  "format": "wavecard.contacts",
+  "version": 1,
+  "cards": [
+    "W1.WzMyLCLsnKTshJzsp4QiLCLsoJztkogg65SU7J6Q7J2064SIIiwiU3R1ZGlvIFdhdmUiLCIiLCJzZW9qaW5AZXhhbXBsZS5vcmciLCIiLCIiXQ",
+    "W1.WzQwLCLrsJXsp4Drr7wiLCLqsJzrsJzsnpAiLCJDb2RlIENsdWIiLCIiLCJqaW1pbkBleGFtcGxlLm9yZyIsIiIsIiJd",
+    "W1.WzUzLCLsnbTshJzsmrAiLCLsgqzsp4TqsIAiLCJMaWdodCBMYWIiLCIiLCJzZW93b29AZXhhbXBsZS5vcmciLCIiLCIiXQ"
+  ],
+  "organization": {
+    "favorites": [0],
+    "folders": [
+      ["업무", [0]],
+      ["모임", [1]]
+    ]
+  }
+}
