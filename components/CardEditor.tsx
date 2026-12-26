@@ -19,6 +19,7 @@ const inputs = [
 export function CardEditor({
   card,
   initialLabel,
+  duplicating,
   save,
   photosEnabled,
   onPhotoDeleted,
@@ -26,6 +27,7 @@ export function CardEditor({
 }: {
   card: Card;
   initialLabel: string;
+  duplicating: boolean;
   save: (next: Card, label: string) => boolean;
   photosEnabled: boolean;
   onPhotoDeleted: (url: string) => void;
@@ -125,7 +127,7 @@ export function CardEditor({
     <form onSubmit={submit}>
       <div className="toolbar">
         <Palette value={draft.theme} onChange={(theme) => setDraft({ ...draft, theme })} />
-        {!clear && (
+        {!clear && !duplicating && (
           <button
             type="button"
             className="text-button"
@@ -221,6 +223,9 @@ export function CardEditor({
           )}
         </details>
       )}
+      {duplicating && draft.photo && draft.photo === card.photo && (
+        <p>원본과 같은 명함 사진 링크를 써요. 여기서 첨부를 해제해도 원본에는 사진이 남아요.</p>
+      )}
       {draft.photo && (
         <button
           type="button"
@@ -231,7 +236,7 @@ export function CardEditor({
           첨부 해제
         </button>
       )}
-      {photosEnabled && (
+      {photosEnabled && !duplicating && (
         <UploadedPhotos
           attached={draft.photo}
           card={card}
@@ -246,10 +251,19 @@ export function CardEditor({
         />
       )}
       <p className={error ? "error" : ""} role="status">
-        {error || "이름과 연락처 한 가지를 입력하세요. 이 브라우저에 저장돼요."}
+        {error ||
+          (duplicating
+            ? "새 명함을 저장해도 원본은 그대로 남아요."
+            : "이름과 연락처 한 가지를 입력하세요. 이 브라우저에 저장돼요.")}
       </p>
       <button type="submit" className="primary" disabled={busy || Boolean(pending)}>
-        {uploading ? "사진 업로드 중" : processing ? "이미지 처리 중" : "저장하기"}
+        {uploading
+          ? "사진 업로드 중"
+          : processing
+            ? "이미지 처리 중"
+            : duplicating
+              ? "새 명함으로 저장"
+              : "저장하기"}
       </button>
       {clear && reset && <p>이 명함을 삭제할까요? 다른 명함과 서버에 올린 사진은 그대로 남아요.</p>}
       {clear && (

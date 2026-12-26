@@ -7,6 +7,8 @@ import {
   writeOwnCards,
   currentCard,
   saveOwnCard,
+  copyLabel,
+  duplicateOwnCard,
   deleteOwnCard,
   chooseOwnCard,
   detachPhoto,
@@ -118,4 +120,31 @@ test("broken collections and storage failures cannot replace the original card",
   assert.throws(() => readOwnCards(store));
   store.setItem(OWN_CARDS, JSON.stringify({ ...next, items: [next.items[0], next.items[0]] }));
   assert.throws(() => readOwnCards(store));
+});
+
+test("copies get a distinct private label and never replace an identical card", () => {
+  const list = saveOwnCard(readOwnCards(memory()), null, work, "");
+  const source = currentCard(list)!;
+  const label = copyLabel(list, source);
+  assert.equal(label, work.company + " 복사본");
+  const copied = duplicateOwnCard(list, source, work, label);
+  assert.equal(copied.items.length, 2);
+  assert.notEqual(copied.activeId, source.id);
+  assert.deepEqual(copied.items[0], source);
+  assert.equal(copyLabel(copied, currentCard(copied)!), label + " 2");
+  assert.throws(() => duplicateOwnCard(deleteOwnCard(list, source), source, work, label));
+  const changed = saveOwnCard(list, source, example, "변경");
+  assert.throws(() => duplicateOwnCard(changed, source, work, label));
+});
+
+test("copy labels fall back to the name and fit the limit without splitting a character", () => {
+  const list = saveOwnCard(readOwnCards(memory()), null, draft, "");
+  assert.equal(copyLabel(list, currentCard(list)!), draft.name + " 복사본");
+  const prefix = "가".repeat(19);
+  const long = saveOwnCard(list, null, work, prefix + "𠮷가");
+  const source = currentCard(long)!;
+  const label = copyLabel(long, source);
+  assert.equal(label, prefix + " 복사본");
+  const copied = duplicateOwnCard(long, source, work, label);
+  assert.equal(copyLabel(copied, source), "가".repeat(18) + " 복사본 2");
 });
