@@ -258,6 +258,9 @@ h3 {
   transform: rotateY(0);
 }
 .paper {
+  --pale: color-mix(in srgb, var(--ink), white 77%);
+  --deep: color-mix(in srgb, var(--ink), #081025 32%);
+  --tint: color-mix(in srgb, var(--ink), white 53%);
   width: 100%;
   aspect-ratio: 560/330;
   position: relative;
@@ -279,7 +282,7 @@ h3 {
   mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath d='M0 0h160v160H0z' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
 }
-.ribbon {
+.paper .art {
   position: absolute;
   width: 100%;
   height: 100%;
@@ -354,6 +357,238 @@ h3 {
   stroke-width: 1.85;
   flex: none;
 }
+.paper .contact-lines > div {
+  min-width: 0;
+}
+.paper:not([data-design="wave"]) .studio:has(span:empty) {
+  display: none;
+}
+.paper .contact-lines:has(> div:nth-child(4)) {
+  gap: 0.8cqw;
+  bottom: 7.6%;
+  font-size: 2.6cqw;
+}
+[data-design="minimal"] {
+  background: #fff;
+}
+[data-design="minimal"] .studio {
+  right: 7.1%;
+  left: auto;
+  max-width: 67%;
+  color: var(--deep);
+  font-weight: 550;
+  letter-spacing: -0.04em;
+}
+[data-design="minimal"] .studio svg,
+[data-design="minimal"] .contact-lines svg,
+[data-design="monogram"] .studio svg,
+[data-design="geometric"] .studio svg,
+[data-design="gradient"] .contact-lines svg {
+  display: none;
+}
+[data-design="minimal"] .identity {
+  top: 59%;
+  max-width: 42%;
+}
+[data-design="minimal"] .identity strong {
+  font-weight: 660;
+  font-size: 7.15cqw;
+  letter-spacing: -0.055em;
+}
+[data-design="minimal"] .contact-lines {
+  left: 54%;
+  bottom: 12%;
+  max-width: 40%;
+  gap: 1.15cqw;
+  color: #202733;
+}
+[data-design="monogram"] {
+  background: #faf9f6;
+}
+[data-design="monogram"] :is(.studio, .identity, .contact-lines) {
+  left: 45%;
+  max-width: 51%;
+}
+[data-design="monogram"] .studio {
+  top: 12%;
+  font:
+    600 3.65cqw/1.2 Georgia,
+    serif;
+  color: var(--deep);
+  letter-spacing: -0.028em;
+}
+[data-design="monogram"] .identity {
+  top: 32%;
+}
+[data-design="monogram"] .identity strong {
+  font-size: 6.3cqw;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+[data-design="monogram"] .initial {
+  position: absolute;
+  font-weight: 560;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: center;
+  width: 38.5%;
+  color: white;
+  font-size: 13.5cqw;
+  line-height: 1;
+  font-family: Georgia, "AppleMyungjo", "Nanum Myeongjo", serif;
+}
+[data-design="geometric"] {
+  background: #fdfcf8;
+}
+[data-design="geometric"] .identity {
+  top: 32%;
+  max-width: 50%;
+}
+[data-design="geometric"] .identity strong {
+  font-size: 7.1cqw;
+  letter-spacing: -0.052em;
+  font-weight: 820;
+}
+[data-design="geometric"] .studio,
+[data-design="geometric"] .contact-lines {
+  max-width: 50%;
+}
+[data-design="geometric"] .studio::before {
+  content: "";
+  width: 4.3cqw;
+  height: 4.3cqw;
+  border-radius: 50% 0 50% 50%;
+  background: var(--ink);
+  flex: none;
+}
+[data-design="gradient"] {
+  background: #f8f8ff;
+}
+[data-design="gradient"] .art {
+  background:
+    radial-gradient(ellipse 52% 87% at 95% -4%, #fff3cd 0%, transparent 68%),
+    radial-gradient(ellipse 40% 58% at 83% 85%, var(--ink), transparent 96%),
+    radial-gradient(ellipse 35% 55% at 55% 108%, #f8c6b5 14%, transparent 96%),
+    radial-gradient(ellipse 90% 82% at 87% 26%, var(--tint), transparent 76%),
+    linear-gradient(124deg, #fffefa 14%, var(--pale) 83%);
+}
+[data-design="gradient"] .identity {
+  top: 30%;
+  max-width: 68%;
+}
+[data-design="gradient"] .identity strong {
+  font-size: 7.7cqw;
+  font-weight: 590;
+  letter-spacing: -0.065em;
+}
+[data-design="gradient"] .studio svg {
+  color: var(--deep);
+  width: 4.8cqw;
+  height: 4.8cqw;
+}
+[data-design="gradient"] .contact-lines {
+  gap: 1cqw;
+  font-weight: 525;
+}
+[data-design="dark"] {
+  background: #0e1119;
+  color: white;
+}
+[data-design="dark"] .identity span,
+[data-design="dark"] .contact-lines {
+  color: #e1e4f2;
+}
+[data-design="dark"] .identity {
+  top: 33%;
+}
+[data-design="dark"] .studio svg,
+[data-design="dark"] .contact-lines svg {
+  color: var(--tint);
+}
+[data-design="dark"] .art {
+  background: radial-gradient(
+    ellipse 52% 84% at 83% 40%,
+    color-mix(in srgb, var(--ink), #0c1220 63%),
+    transparent
+  );
+}
+
+.design-picker {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(6px, 1vw, 13px);
+  margin: 0 3px 11px;
+}
+.design-picker button {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #535e75;
+  font-size: clamp(10px, 3.25cqw, 13px);
+  font-weight: 550;
+  line-height: 1.4;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  min-width: 0;
+  padding-block: 4px;
+  border-radius: 6px;
+}
+.design-picker button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+.thumbnail {
+  display: block;
+  border-radius: 10% / 17%;
+  box-shadow:
+    0 1px 4px #18255014,
+    0 0 0 1px #141c3910;
+}
+.thumbnail::after {
+  display: none;
+}
+.thumbnail .type-sample {
+  color: #111622;
+}
+.thumbnail[data-design="dark"] .type-sample {
+  color: white;
+}
+.design-picker button:hover .thumbnail {
+  outline: 1px solid #a5b7eb;
+  outline-offset: 2px;
+}
+.design-picker button[aria-pressed="true"] .thumbnail {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px var(--accent);
+  outline: none;
+}
+form .design-picker {
+  margin-top: 10px;
+  gap: 8px;
+}
+@container (max-width: 315px) {
+  .design-picker button {
+    font-size: 9.8px;
+    letter-spacing: -0.06em;
+  }
+}
+@media (max-width: 800px) {
+  .design-picker,
+  form .design-picker {
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+}
+@media (max-width: 360px) {
+  .design-picker,
+  form .design-picker {
+    gap: 6px;
+  }
+}
+
 .palette {
   display: flex;
   gap: 5px;
@@ -789,7 +1024,7 @@ dialog .paper {
     margin-top: 18px;
   }
   .flipper {
-    margin: 16px 0 10px;
+    margin: 16px 0 14px;
   }
   h1 {
     font-size: 24px;
@@ -833,7 +1068,7 @@ dialog .paper {
     gap: 17px;
   }
   .flipper {
-    margin: 12px 0 8px;
+    margin: 12px 0 14px;
     border-radius: 13px;
   }
   h1 {

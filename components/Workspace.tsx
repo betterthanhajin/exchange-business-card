@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { blank, Card, colors, decodeCard, encodeCard, example, vCard } from "@/lib/card";
-import { BusinessCard, Mark, Palette } from "./BusinessCard";
+import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
 import { Exchange, QR, PrintableQR } from "./Exchange";
 import { CardEditor } from "./CardEditor";
 
@@ -253,6 +253,18 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       setNotice("저장 공간이 부족하거나 차단됐어요. 새로고침하면 변경사항이 사라져요.");
     }
   }
+  function restyle(change: Pick<Card, "design"> | Pick<Card, "theme">) {
+    const styled = { ...me, ...change };
+    if (encodeCard(styled).length > 1600) {
+      setNotice("명함 내용이 너무 길어요. 연락처나 링크를 줄인 뒤 다시 선택하세요.");
+      return;
+    }
+    if (mine) update(styled);
+    else {
+      setSample(styled);
+      setFlipped(false);
+    }
+  }
   function changeBook() {
     if (!selected) return;
     const next = saved
@@ -336,13 +348,9 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                     </button>
                   </div>
                 </div>
+                <DesignPicker card={me} onChange={(design) => restyle({ design })} />
                 <div className="toolbar">
-                  <Palette
-                    value={me.theme}
-                    onChange={(theme) =>
-                      mine ? update({ ...mine, theme }) : setSample({ ...sample, theme })
-                    }
-                  />
+                  <Palette value={me.theme} onChange={(theme) => restyle({ theme })} />
                   <button
                     className="flip"
                     aria-pressed={flipped}
@@ -390,7 +398,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       {overlay === "edit" && (
         <Modal title="명함 편집" close={close}>
           <CardEditor
-            card={mine || { ...blank, theme: me.theme }}
+            card={mine || { ...blank, theme: me.theme, design: me.design }}
             photosEnabled={photosEnabled}
             save={update}
             clear={mine ? () => update(null) : undefined}
@@ -416,7 +424,10 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
         <Modal title="사용 방법" close={close}>
           <div className="guide">
             <h3>내 명함 만들기</h3>
-            <p>명함 편집에서 내 정보를 입력하세요. 예시 명함으로도 교환을 체험할 수 있어요.</p>
+            <p>
+              명함 아래에서 디자인과 색상을 고르고 명함 편집에서 내 정보를 입력하세요. 저장한 명함은
+              디자인을 바꾸면 바로 반영돼요.
+            </p>
             <h3>QR 코드와 링크</h3>
             <p>
               기본 카메라로 코드를 스캔하거나 받기에서 QR 이미지를 선택하세요. 링크를 가진 사람은

@@ -1,6 +1,7 @@
 import { Globe, Mail, Phone } from "lucide-react";
 import type { CSSProperties } from "react";
-import { Card, colors } from "@/lib/card";
+import { Card, colors, designs, type Design } from "@/lib/card";
+import { CardArtwork } from "./CardArtwork";
 
 export function Mark() {
   return (
@@ -15,37 +16,54 @@ export function Mark() {
   );
 }
 
-// Sweeping ellipses give each print the same continuous, engraved ribbon.
-const rings = Array.from({ length: 106 }, (_, i) => {
-  const t = i / 105;
-  const angle = -36 + 188 * t;
-  const cx = 449 + 84 * Math.sin(t * Math.PI * 2 - 1.1) + 58 * t;
-  const cy = 381 - 432 * t + 72 * Math.sin(t * 2 * Math.PI + 0.35);
+const designNames: Record<Design, string> = {
+  wave: "웨이브",
+  minimal: "미니멀",
+  monogram: "모노그램",
+  geometric: "기하학",
+  gradient: "그라데이션",
+  dark: "다크",
+};
+
+export function DesignPicker({
+  card,
+  onChange,
+}: {
+  card: Card;
+  onChange: (design: Design) => void;
+}) {
   return (
-    <ellipse
-      key={i}
-      rx="155"
-      ry={(49 + 27 * Math.sin(t * 5)).toFixed(2)}
-      transform={
-        "translate(" + cx.toFixed(2) + " " + cy.toFixed(2) + ") rotate(" + angle.toFixed(2) + ")"
-      }
-    />
+    <div
+      role="group"
+      aria-label="명함 디자인"
+      className="design-picker"
+      style={{ "--ink": colors[card.theme] } as CSSProperties}
+    >
+      {designs.map((design) => (
+        <button
+          key={design}
+          type="button"
+          aria-pressed={card.design === design}
+          onClick={() => onChange(design)}
+        >
+          <span className="paper thumbnail" data-design={design} aria-hidden="true">
+            <CardArtwork design={design} name={card.name} small />
+          </span>
+          <span>{designNames[design]}</span>
+        </button>
+      ))}
+    </div>
   );
-});
+}
 
 export function BusinessCard({ card }: { card: Card }) {
   return (
-    <div className="paper" style={{ "--ink": colors[card.theme] } as CSSProperties}>
-      <svg
-        aria-hidden="true"
-        className="ribbon"
-        viewBox="0 0 560 330"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.55"
-      >
-        {rings}
-      </svg>
+    <div
+      className="paper"
+      data-design={card.design}
+      style={{ "--ink": colors[card.theme] } as CSSProperties}
+    >
+      <CardArtwork design={card.design} name={card.name} />
       <div className="studio">
         <svg viewBox="0 0 36 36" aria-hidden="true">
           {Array.from({ length: 12 }, (_, i) => (

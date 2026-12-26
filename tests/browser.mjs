@@ -38,7 +38,22 @@ async function session(width) {
 try {
   const sender = await session(1280);
   const receiver = await session(390);
+  const front = sender.locator(".front .paper");
+  const editor = sender.getByRole("dialog");
+  assert.equal(
+    await sender.getByRole("group", { name: "명함 디자인" }).getByRole("button").count(),
+    6,
+  );
+  await button(sender, "모노그램").click();
+  await button(sender, "코랄").click();
+  assert.equal(await front.getAttribute("data-design"), "monogram");
+  assert.equal(await front.locator(".initial").textContent(), "한");
   await button(sender, "명함 편집").click();
+  await button(editor, "다크").click();
+  await button(editor, "닫기").click();
+  assert.equal(await front.getAttribute("data-design"), "monogram");
+  await button(sender, "명함 편집").click();
+  await button(editor, "기하학").click();
   if (await sender.locator("details.upload").count()) {
     let uploads = 0;
     await sender.route("**/api/image-upload", (route) => {
@@ -58,17 +73,25 @@ try {
     assert.equal(uploads, 1);
   }
   await button(sender, "새로 작성").click();
+  assert.equal(await button(editor, "기하학").getAttribute("aria-pressed"), "true");
+  assert.equal(await button(editor, "코랄").getAttribute("aria-pressed"), "true");
   await sender.getByLabel("이름", { exact: true }).fill("테스트 김");
   await sender.getByLabel("이메일", { exact: true }).fill("kim%2Bdemo@example.org");
   await button(sender, "저장하기").click();
   await sender.reload({ waitUntil: "networkidle" });
   await sender.getByText("테스트 김", { exact: true }).first().waitFor();
+  assert.equal(await front.getAttribute("data-design"), "geometric");
+  await button(sender, "다크").click();
+  await sender.reload({ waitUntil: "networkidle" });
+  assert.equal(await front.getAttribute("data-design"), "dark");
+  assert.equal(await button(sender, "코랄").getAttribute("aria-pressed"), "true");
 
   await button(sender, "링크 복사").click();
   const link = await sender.evaluate(() => window.link);
   assert.ok(link.startsWith(base + "/#W1."));
   await receiver.goto(link);
   await receiver.getByRole("dialog").getByText("테스트 김", { exact: true }).waitFor();
+  assert.equal(await receiver.locator("dialog .paper").getAttribute("data-design"), "dark");
   assert.equal(
     await receiver.getByRole("link", { name: "kim%2Bdemo@example.org" }).getAttribute("href"),
     "mailto:kim%252Bdemo@example.org",
@@ -88,8 +111,10 @@ try {
   await button(receiver, "받기").click();
   await receiver.getByLabel("QR 이미지 선택").setInputFiles(await image.path());
   await receiver.getByRole("dialog").getByText("테스트 김", { exact: true }).waitFor();
+  assert.equal(await receiver.locator("dialog .paper").getAttribute("data-design"), "dark");
   await button(receiver, "명함첩에 저장").click();
   await button(receiver, "명함첩").click();
+  assert.equal(await receiver.locator(".grid .paper").getAttribute("data-design"), "dark");
   await receiver.getByText("테스트 김", { exact: true }).first().click();
   await button(receiver, "명함 삭제").click();
   await button(receiver, "삭제하기").click();

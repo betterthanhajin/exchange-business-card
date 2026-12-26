@@ -64,6 +64,7 @@ async function exchange(mode) {
     });
   }
 
+  await button(sender, "그라데이션").click();
   await button(receiver, "받기").click();
   for (const frame of [sender, receiver]) await button(frame, "초음파").click();
   if (audible) await button(sender, "소리 모드로 전환").click();
@@ -81,6 +82,7 @@ async function exchange(mode) {
     await button(sender, audible ? "소리로 보내기" : "초음파 보내기").click();
     assert.equal(await sender.evaluate(() => window.outputNode), "AudioBufferSourceNode");
     await receiver.getByRole("dialog").getByText("한서윤", { exact: true }).waitFor();
+    assert.equal(await receiver.locator("dialog .paper").getAttribute("data-design"), "gradient");
     await sender.getByText(/신호 재생이 끝났어요/).waitFor();
   }
   assert.ok(await sender.evaluate(() => navigator.audioSession?.type === window.previousSession));

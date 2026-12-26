@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { blank, Card, example, limits, parseCard, encodeCard } from "@/lib/card";
-import { Palette } from "./BusinessCard";
+import { DesignPicker, Palette } from "./BusinessCard";
 
 const inputs = [
   ["name", "이름", "text", "name"],
@@ -70,7 +70,7 @@ export function CardEditor({
           disabled={uploading}
           onClick={() => {
             setPending(null);
-            setDraft({ ...blank, theme: draft.theme });
+            setDraft({ ...blank, theme: draft.theme, design: draft.design });
             setError("");
             setReset(false);
           }}
@@ -78,6 +78,7 @@ export function CardEditor({
           새로 작성
         </button>
       </div>
+      <DesignPicker card={draft} onChange={(design) => setDraft({ ...draft, design })} />
       <div className="fields">
         {inputs.map(([key, label, type, auto]) => (
           <label key={key}>

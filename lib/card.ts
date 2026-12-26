@@ -7,7 +7,10 @@ export const limits = {
   web: 160,
   photo: 240,
 };
-export type Card = Record<keyof typeof limits, string> & { theme: number };
+// These indexes are part of the shared format. Append new entries, never reorder.
+export const designs = ["wave", "minimal", "monogram", "geometric", "gradient", "dark"] as const;
+export type Design = (typeof designs)[number];
+export type Card = Record<keyof typeof limits, string> & { theme: number; design: Design };
 
 export const colors = ["#2954ef", "#20242c", "#f05e38", "#168777", "#9461df"];
 export const blank: Card = {
@@ -18,6 +21,7 @@ export const blank: Card = {
   email: "",
   web: "",
   theme: 0,
+  design: "wave",
   photo: "",
 };
 export const example: Card = {
@@ -66,7 +70,9 @@ export function parseCard(input: unknown): Card | null {
       return null;
     card[key] = value.trim();
   }
-  const { theme } = data;
+  const { theme, design: requested = "wave" } = data;
+  const design = designs.find((id) => id === requested);
+  if (!design) return null;
   if (typeof theme !== "number" || !Number.isInteger(theme) || !colors[theme]) return null;
   const web = safeUrl(card.web);
   if (web === null || safeUrl(card.photo, true) === null || !card.name) return null;
@@ -77,14 +83,15 @@ export function parseCard(input: unknown): Card | null {
     return null;
   if (card.email && !/^[^\s@?&#,;:]+@[^\s@?&#,;:]+\.[^\s@?&#,;:]+$/.test(card.email)) return null;
   if (!(card.phone || card.email || web || card.photo)) return null;
-  return { ...card, theme, web };
+  return { ...card, theme, design, web };
 }
 
-// Version 1 uses a fixed field order to keep QR codes small and audio transmissions short.
+// W1 originally used the first number for ink alone. Reserve its units digit for
+// ink so every old link still represents the wave design, with identical bytes.
+const INKS_PER_DESIGN = 10;
 export function encodeCard(card: Card) {
-  const bytes = new TextEncoder().encode(
-    JSON.stringify([card.theme, ...fields.map((k) => card[k])]),
-  );
+  const style = designs.indexOf(card.design) * INKS_PER_DESIGN + card.theme;
+  const bytes = new TextEncoder().encode(JSON.stringify([style, ...fields.map((k) => card[k])]));
   return (
     "W1." +
     btoa(String.fromCharCode(...bytes))
@@ -101,8 +108,13 @@ export function decodeCard(payload: string): Card | null {
     const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
     const values: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!Array.isArray(values) || values.length !== fields.length + 1) return null;
+    const style = values[0];
+    if (!Number.isSafeInteger(style) || style < 0) return null;
+    const design = designs[Math.floor(style / INKS_PER_DESIGN)];
+    if (!design) return null;
     return parseCard({
-      theme: values[0],
+      theme: style % INKS_PER_DESIGN,
+      design,
       ...Object.fromEntries(fields.map((key, i) => [key, values[i + 1]])),
     });
   } catch {
