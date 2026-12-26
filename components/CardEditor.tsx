@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { blank, Card, example, limits, parseCard, encodeCard } from "@/lib/card";
 import { MAX_PAYLOAD_SIZE, type MediaSlot } from "@/lib/card-media";
 import { prepareThumbnail } from "@/lib/prepare-thumbnail";
+import { UploadedPhotos } from "./UploadedPhotos";
 import { CardImages } from "./CardImages";
 import { DesignPicker, Palette } from "./BusinessCard";
 
@@ -18,11 +19,13 @@ export function CardEditor({
   card,
   save,
   photosEnabled,
+  onPhotoDeleted,
   clear,
 }: {
   card: Card;
   save: (next: Card) => void;
   photosEnabled: boolean;
+  onPhotoDeleted: (url: string) => void;
   clear?: () => void;
 }) {
   const [draft, setDraft] = useState(card);
@@ -32,7 +35,8 @@ export function CardEditor({
   const [reset, setReset] = useState(false);
 
   const [processing, setProcessing] = useState<MediaSlot | null>(null);
-  const busy = uploading || processing !== null;
+  const [deleting, setDeleting] = useState(false);
+  const busy = uploading || deleting || processing !== null;
 
   async function changeImage(slot: MediaSlot, file?: File) {
     setError("");
@@ -56,6 +60,8 @@ export function CardEditor({
 
   async function upload(file: File) {
     if (file.size > 4 * 1024 * 1024) return setError("4MB 이하의 이미지를 선택해 주세요.");
+    if (!navigator.cookieEnabled)
+      return setError("사진을 나중에 삭제할 수 있도록 브라우저에서 쿠키를 허용해 주세요.");
     setError("");
     setUploading(true);
     try {
@@ -69,6 +75,8 @@ export function CardEditor({
         redirect: "error",
         body,
       });
+      if (res.status === 409)
+        return setError("올린 사진 관리에서 이전 사진을 삭제한 뒤 다시 올려 주세요.");
       if (res.status === 429) {
         const seconds = Number(res.headers.get("retry-after")) || 60;
         return setError(`업로드 요청이 많아요. ${seconds}초 후에 다시 시도해 주세요.`);
@@ -92,7 +100,7 @@ export function CardEditor({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (processing) return;
+    if (processing || deleting) return;
     if (pending || uploading)
       return setError("선택한 사진을 공개 업로드하거나 선택을 취소해 주세요.");
     if (!draft.name.trim()) return setError("이름을 입력해 주세요.");
@@ -147,8 +155,8 @@ export function CardEditor({
         <details className="upload">
           <summary>명함 사진 첨부</summary>
           <p>
-            공개 업로드를 누르면 누구나 링크로 사진을 볼 수 있어요. 첨부를 해제해도 사진은 저장소에
-            남아요.
+            링크가 있으면 누구나 사진을 볼 수 있어요. 첨부 해제 후에도 서버에 남아요.
+            올린 사진 관리에서 1년간 삭제할 수 있어요. 쿠키를 지우면 삭제할 수 없어요.
           </p>
           {!pending ? (
             <input
@@ -196,10 +204,25 @@ export function CardEditor({
         <button
           type="button"
           className="text-button"
+          disabled={busy}
           onClick={() => setDraft({ ...draft, photo: "" })}
         >
           첨부 해제
         </button>
+      )}
+      {photosEnabled && (
+        <UploadedPhotos
+          attached={draft.photo}
+          card={card}
+          busy={busy}
+          deleting={deleting}
+          setDeleting={setDeleting}
+          onDeleted={(url) => {
+            setError("");
+            setDraft((current) => current.photo === url ? { ...current, photo: "" } : current);
+            onPhotoDeleted(url);
+          }}
+        />
       )}
       <p className={error ? "error" : ""} role="status">
         {error || "이름과 연락처 한 가지를 입력하세요. 이 브라우저에 저장돼요."}
@@ -211,6 +234,7 @@ export function CardEditor({
         <button
           type="button"
           className="text-button danger"
+          disabled={busy}
           onClick={() => (reset ? clear() : setReset(true))}
         >
           {reset ? "내 명함을 지우고 예시로 돌아가기" : "내 명함 삭제"}

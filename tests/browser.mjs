@@ -61,7 +61,7 @@ try {
       uploads.push([headers.origin, headers["x-wavecard-upload"]]);
       return route.fulfill({ json: { url: "https://example.com/photo.webp" } });
     });
-    await sender.locator("details.upload summary").click();
+    await sender.getByText("명함 사진 첨부", { exact: true }).click();
     await sender.getByLabel("명함 사진 선택").setInputFiles({
       name: "test.png",
       mimeType: "image/png",

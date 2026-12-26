@@ -23,13 +23,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       {storageEnabled() && process.env.VERCEL === "1" && (
         <head>
           <BotIdClient
-            protect={[
-              {
-                path: "/api/image-upload",
-                method: "POST",
-                advancedOptions: { checkLevel: "basic" },
-              },
-            ]}
+            protect={["POST", "DELETE"].map((method) => ({
+              path: "/api/image-upload",
+              method,
+              advancedOptions: { checkLevel: "basic" as const },
+            }))}
           />
         </head>
       )}

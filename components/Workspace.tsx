@@ -17,13 +17,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { blank, Card, colors, decodeCard, encodeCard, example, vCard } from "@/lib/card";
+import { blank, Card, colors, decodeCard, encodeCard, example, parseCard, vCard } from "@/lib/card";
 import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
 import { Exchange, QR, PrintableQR } from "./Exchange";
 import { MAX_PAYLOAD_SIZE } from "@/lib/card-media";
 import { CardEditor } from "./CardEditor";
 
 const OWN = "wavecard.own";
+const DRAFT = "wavecard.draft";
 const BOOK = "wavecard.contacts";
 const pages = [
   ["send", "보내기", ArrowUpRight],
@@ -185,6 +186,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [origin, setOrigin] = useState("");
   const [mine, setMine] = useState<Card | null>(null);
+  const [localDraft, setLocalDraft] = useState<Card | null>(null);
   const [sample, setSample] = useState(example);
   const [cards, setCards] = useState<Card[]>([]);
   const [selected, setSelected] = useState<Card | null>(null);
@@ -201,6 +203,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
     function restore() {
       try {
         setMine(decodeCard(localStorage.getItem(OWN) || ""));
+        setLocalDraft(parseCard(JSON.parse(localStorage.getItem(DRAFT) || "null"), true));
         const data: unknown = JSON.parse(localStorage.getItem(BOOK) || "[]");
         if (Array.isArray(data))
           setCards(
@@ -244,15 +247,34 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
     setOverlay("contact");
   }
   function update(card: Card | null) {
-    setMine(card);
     setOverlay(null);
+    persist(card);
+  }
+  function persist(card: Card | null, draft: Card | null = null) {
+    setMine(card);
+    setLocalDraft(draft);
     setFlipped(false);
     try {
       if (card) localStorage.setItem(OWN, encodeCard(card));
       else localStorage.removeItem(OWN);
+      if (draft) localStorage.setItem(DRAFT, JSON.stringify(draft));
+      else localStorage.removeItem(DRAFT);
     } catch {
       setNotice("저장 공간이 부족하거나 차단됐어요. 새로고침하면 변경사항이 사라져요.");
     }
+  }
+  function removePhoto(url: string) {
+    // Deletion may finish after another tab has saved a different card.
+    let current = mine;
+    try {
+      current = decodeCard(localStorage.getItem(OWN) || "");
+    } catch {
+      // If storage is blocked, still remove the link from the in-memory card.
+    }
+    if (!current || current.photo !== url) return;
+    const next = { ...current, photo: "" };
+    if (parseCard(next)) persist(next);
+    else persist(null, next);
   }
   function restyle(change: Pick<Card, "design"> | Pick<Card, "theme">) {
     const styled = { ...me, ...change };
@@ -399,10 +421,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       {overlay === "edit" && (
         <Modal title="명함 편집" close={close}>
           <CardEditor
-            card={mine || { ...blank, theme: me.theme, design: me.design }}
+            card={mine || localDraft || { ...blank, theme: me.theme, design: me.design }}
             photosEnabled={photosEnabled}
+            onPhotoDeleted={removePhoto}
             save={update}
-            clear={mine ? () => update(null) : undefined}
+            clear={mine || localDraft ? () => update(null) : undefined}
           />
         </Modal>
       )}

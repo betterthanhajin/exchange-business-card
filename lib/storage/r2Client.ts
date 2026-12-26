@@ -1,5 +1,5 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { nanoid } from "nanoid";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { issueReceipt } from "./photoReceipt";
 
 export const r2Client = new S3Client({
   region: "auto",
@@ -11,14 +11,19 @@ export const r2Client = new S3Client({
 });
 
 export async function uploadImageFile(image: Buffer) {
-  const key = "exchange-business-card/" + nanoid() + ".webp";
+  const receipt = issueReceipt();
   await r2Client.send(
     new PutObjectCommand({
       Bucket: process.env.R2_BUCKET_NAME!,
-      Key: key,
+      Key: receipt.key,
+      CacheControl: "private, no-store",
       Body: image,
       ContentType: "image/webp",
     }),
   );
-  return process.env.STATIC_URL!.replace(/\/+$/, "") + "/" + key;
+  return receipt;
+}
+
+export async function deleteImageFile(key: string) {
+  await r2Client.send(new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET_NAME!, Key: key }));
 }
