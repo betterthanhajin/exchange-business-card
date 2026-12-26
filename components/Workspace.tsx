@@ -22,6 +22,7 @@ import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
 import { Exchange, QR, PrintableQR } from "./Exchange";
 import { MAX_PAYLOAD_SIZE } from "@/lib/card-media";
 import { HomeScreenGuide, useHomeScreen } from "./HomeScreen";
+import { CardExport } from "./CardExport";
 import { CardEditor } from "./CardEditor";
 
 const OWN = "wavecard.own";
@@ -33,7 +34,7 @@ const pages = [
   ["book", "명함첩", BookUser],
 ] as const;
 type Page = (typeof pages)[number][0];
-type Overlay = "edit" | "qr" | "help" | "contact" | "invalid" | null;
+type Overlay = "edit" | "export" | "qr" | "help" | "contact" | "invalid" | null;
 
 function Modal({
   title,
@@ -351,10 +352,21 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
               <section className="my-card">
                 <div className="toolbar">
                   <h1>내 명함{!mine && <small>예시</small>}</h1>
-                  <button className="edit" onClick={() => setOverlay("edit")}>
-                    <Pencil />
-                    명함 편집
-                  </button>
+                  <div className="toolbar">
+                    <button
+                      className="edit export-button"
+                      aria-label="명함 이미지 저장"
+                      title="명함 이미지 저장"
+                      onClick={() => setOverlay("export")}
+                    >
+                      <Download />
+                      <span>이미지 저장</span>
+                    </button>
+                    <button className="edit" onClick={() => setOverlay("edit")}>
+                      <Pencil />
+                      명함 편집
+                    </button>
+                  </div>
                 </div>
                 <div className={"flipper " + (flipped ? "turned" : "")}>
                   <div className="front" aria-hidden={flipped}>
@@ -430,6 +442,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
           <Check size={18} />
           {notice}
         </div>
+      )}
+      {overlay === "export" && (
+        <Modal title="명함 이미지 저장" close={close}>
+          <CardExport key={payload} card={me} ios={ios} />
+        </Modal>
       )}
       {overlay === "edit" && (
         <Modal title="명함 편집" close={close}>

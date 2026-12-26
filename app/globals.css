@@ -225,6 +225,20 @@ h3 {
   color: var(--accent);
   border-color: #c5d1ff;
 }
+.export-surface {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 560px;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+@media (max-width: 365px) {
+  .export-button span {
+    display: none;
+  }
+}
 .flipper {
   position: relative;
   margin: 23px 0;
@@ -240,6 +254,13 @@ h3 {
   border-radius: inherit;
   backface-visibility: hidden;
   transition: transform 0.56s cubic-bezier(0.22, 0.65, 0.24, 1);
+}
+/* Some WebKit compositors still paint the rotated QR over the front. */
+.flipper > [aria-hidden="true"] {
+  visibility: hidden;
+  transition-property: transform, visibility;
+  transition-duration: 0.56s, 0s;
+  transition-delay: 0s, 0.56s;
 }
 .back {
   position: absolute;
