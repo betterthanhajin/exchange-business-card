@@ -37,8 +37,9 @@ import {
   saveOwnCard,
   type OwnCard,
 } from "@/lib/own-cards";
+import { BOOK } from "@/lib/book";
+import { BookBackup } from "./BookBackup";
 
-const BOOK = "wavecard.contacts";
 const pages = [
   ["send", "보내기", ArrowUpRight],
   ["receive", "받기", ArrowDownLeft],
@@ -46,7 +47,7 @@ const pages = [
 ] as const;
 type Page = (typeof pages)[number][0];
 type EditorMode = "edit" | "add" | "duplicate";
-type Overlay = EditorMode | "export" | "qr" | "help" | "contact" | "invalid" | null;
+type Overlay = EditorMode | "backup" | "export" | "qr" | "help" | "contact" | "invalid" | null;
 
 function Modal({
   title,
@@ -140,10 +141,16 @@ function Book({
   cards,
   open,
   receive,
+  backupOpen,
+  setBackupOpen,
+  restored,
 }: {
   cards: Card[];
   open: (card: Card) => void;
   receive: () => void;
+  backupOpen: boolean;
+  setBackupOpen: (open: boolean) => void;
+  restored: (next: Card[], added: number) => void;
 }) {
   const [query, setQuery] = useState("");
   const matches = cards.filter((c) =>
@@ -158,11 +165,27 @@ function Book({
         <h1>
           명함첩 <small>{cards.length}</small>
         </h1>
-        <button className="secondary" onClick={receive}>
-          <ArrowDownLeft />
-          명함 받기
-        </button>
+        <div className="toolbar">
+          <button type="button" className="text-button" onClick={() => setBackupOpen(true)}>
+            백업·복원
+          </button>
+          <button className="secondary" onClick={receive}>
+            <ArrowDownLeft />
+            명함 받기
+          </button>
+        </div>
       </div>
+      {backupOpen && (
+        <Modal title="명함첩 백업·복원" close={() => setBackupOpen(false)}>
+          <BookBackup
+            cards={cards}
+            restored={(next, added) => {
+              setQuery("");
+              restored(next, added);
+            }}
+          />
+        </Modal>
+      )}
       {cards.length === 0 ? (
         <div className="empty">
           <ContactRound size={48} />
@@ -355,7 +378,20 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       </header>
       <main>
         {page === "book" ? (
-          <Book cards={cards} open={openContact} receive={() => setPage("receive")} />
+          <Book
+            cards={cards}
+            open={openContact}
+            receive={() => setPage("receive")}
+            backupOpen={overlay === "backup"}
+            setBackupOpen={(open) => setOverlay(open ? "backup" : null)}
+            restored={(next, added) => {
+              setCards(next);
+              setOverlay(null);
+              setNotice(
+                added ? "명함 " + added + "장을 복원했어요." : "모두 명함첩에 있는 명함이에요.",
+              );
+            }}
+          />
         ) : (
           <div className={"workspace " + page}>
             {sending ? (
@@ -568,8 +604,9 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
             </p>
             <h3>받은 명함 보관하기</h3>
             <p>
-              명함첩은 브라우저 데이터를 지우면 사라져요. 연락처 저장을 누르면 휴대폰 주소록에
-              추가할 수 있는 파일을 내려받아요.
+              기기를 바꾸거나 브라우저 데이터를 지우기 전에 명함첩에서 백업·복원을 누르고 백업
+              파일을 저장하세요. 새 기기에서 같은 메뉴를 열고 파일을 선택하면 받은 명함을 복원할 수
+              있어요. 휴대폰 연락처 앱에 넣으려면 주소록용 저장을 누르세요.
             </p>
           </div>
         </Modal>
