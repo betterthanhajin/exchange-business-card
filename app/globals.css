@@ -225,6 +225,18 @@ h3 {
   color: var(--accent);
   border-color: #c5d1ff;
 }
+.own-cards {
+  margin-top: 12px;
+}
+.own-cards select {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.own-cards button {
+  flex: none;
+}
 .export-surface {
   position: fixed;
   top: 0;
@@ -810,6 +822,7 @@ p,
   height: 21px;
 }
 .manual {
+  display: block;
   margin-top: 12px;
 }
 .paused {

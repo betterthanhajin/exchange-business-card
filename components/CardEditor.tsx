@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { blank, Card, example, limits, parseCard, encodeCard } from "@/lib/card";
 import { MAX_PAYLOAD_SIZE, type MediaSlot } from "@/lib/card-media";
+import { LABEL_LIMIT } from "@/lib/own-cards";
 import { prepareThumbnail } from "@/lib/prepare-thumbnail";
 import { UploadedPhotos } from "./UploadedPhotos";
 import { CardImages } from "./CardImages";
@@ -17,18 +18,21 @@ const inputs = [
 
 export function CardEditor({
   card,
+  initialLabel,
   save,
   photosEnabled,
   onPhotoDeleted,
   clear,
 }: {
   card: Card;
-  save: (next: Card) => void;
+  initialLabel: string;
+  save: (next: Card, label: string) => boolean;
   photosEnabled: boolean;
   onPhotoDeleted: (url: string) => void;
   clear?: () => void;
 }) {
   const [draft, setDraft] = useState(card);
+  const [label, setLabel] = useState(initialLabel);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [pending, setPending] = useState<File | null>(null);
@@ -112,29 +116,46 @@ export function CardEditor({
       return setError(
         "명함에 담을 내용이 너무 많아요. 긴 링크를 줄이거나 이미지 하나를 빼 주세요.",
       );
-    save(next);
+    if (!save(next, label)) {
+      setError("다른 탭에서 이 명함이 바뀌었어요. 필요한 내용을 복사한 뒤 다시 열어 주세요.");
+    }
   }
 
   return (
     <form onSubmit={submit}>
       <div className="toolbar">
         <Palette value={draft.theme} onChange={(theme) => setDraft({ ...draft, theme })} />
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy}
-          onClick={() => {
-            setPending(null);
-            setDraft({ ...blank, theme: draft.theme, design: draft.design });
-            setError("");
-            setReset(false);
-          }}
-        >
-          새로 작성
-        </button>
+        {!clear && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              setLabel("");
+              setPending(null);
+              setDraft({ ...blank, theme: draft.theme, design: draft.design });
+              setError("");
+              setReset(false);
+            }}
+          >
+            새로 작성
+          </button>
+        )}
       </div>
       <DesignPicker card={draft} onChange={(design) => setDraft({ ...draft, design })} />
       <CardImages card={draft} busy={busy} pending={processing} change={changeImage} />
+      <label className="manual">
+        명함 구분 (나만 보기)
+        <input
+          aria-label="명함 구분"
+          type="text"
+          autoComplete="off"
+          maxLength={LABEL_LIMIT}
+          placeholder="개인용, 업무용 등 (선택)"
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+        />
+      </label>
       <div className="fields">
         {inputs.map(([key, label, type, auto]) => (
           <label key={key}>
@@ -155,8 +176,8 @@ export function CardEditor({
         <details className="upload">
           <summary>명함 사진 첨부</summary>
           <p>
-            링크가 있으면 누구나 사진을 볼 수 있어요. 첨부 해제 후에도 서버에 남아요.
-            올린 사진 관리에서 1년간 삭제할 수 있어요. 쿠키를 지우면 삭제할 수 없어요.
+            링크가 있으면 누구나 사진을 볼 수 있어요. 첨부 해제 후에도 서버에 남아요. 올린 사진
+            관리에서 1년간 삭제할 수 있어요. 쿠키를 지우면 삭제할 수 없어요.
           </p>
           {!pending ? (
             <input
@@ -219,7 +240,7 @@ export function CardEditor({
           setDeleting={setDeleting}
           onDeleted={(url) => {
             setError("");
-            setDraft((current) => current.photo === url ? { ...current, photo: "" } : current);
+            setDraft((current) => (current.photo === url ? { ...current, photo: "" } : current));
             onPhotoDeleted(url);
           }}
         />
@@ -230,6 +251,7 @@ export function CardEditor({
       <button type="submit" className="primary" disabled={busy || Boolean(pending)}>
         {uploading ? "사진 업로드 중" : processing ? "이미지 처리 중" : "저장하기"}
       </button>
+      {clear && reset && <p>이 명함을 삭제할까요? 다른 명함과 서버에 올린 사진은 그대로 남아요.</p>}
       {clear && (
         <button
           type="button"
@@ -237,7 +259,7 @@ export function CardEditor({
           disabled={busy}
           onClick={() => (reset ? clear() : setReset(true))}
         >
-          {reset ? "내 명함을 지우고 예시로 돌아가기" : "내 명함 삭제"}
+          {reset ? "이 명함만 삭제" : "내 명함 삭제"}
         </button>
       )}
     </form>
