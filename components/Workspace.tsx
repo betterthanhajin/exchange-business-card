@@ -27,9 +27,11 @@ import { CardEditor } from "./CardEditor";
 import { OwnCardPicker, useOwnCards } from "./OwnCards";
 import {
   chooseOwnCard,
+  copyLabel,
   currentCard,
   deleteOwnCard,
   detachPhoto,
+  duplicateOwnCard,
   importOwnCard,
   isDraft,
   saveOwnCard,
@@ -43,7 +45,8 @@ const pages = [
   ["book", "명함첩", BookUser],
 ] as const;
 type Page = (typeof pages)[number][0];
-type Overlay = "edit" | "add" | "export" | "qr" | "help" | "contact" | "invalid" | null;
+type EditorMode = "edit" | "add" | "duplicate";
+type Overlay = EditorMode | "export" | "qr" | "help" | "contact" | "invalid" | null;
 
 function Modal({
   title,
@@ -196,6 +199,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   const [page, setPage] = useState<Page>("send");
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [origin, setOrigin] = useState("");
+  const duplicating = overlay === "duplicate";
   const [editing, setEditing] = useState<OwnCard | null>(null);
   const [sample, setSample] = useState(example);
   const [cards, setCards] = useState<Card[]>([]);
@@ -266,9 +270,9 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
     setSelected(card);
     setOverlay("contact");
   }
-  function edit(item: OwnCard | null, add = false) {
+  function edit(item: OwnCard | null, mode: EditorMode = "edit") {
     setEditing(item);
-    setOverlay(add ? "add" : "edit");
+    setOverlay(mode);
   }
   function finish() {
     setFlipped(false);
@@ -382,7 +386,8 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                       commit((previous) => chooseOwnCard(previous, id));
                       setFlipped(false);
                     }}
-                    add={() => edit(null, true)}
+                    duplicate={() => edit(active, "duplicate")}
+                    add={() => edit(null, "add")}
                   />
                 )}
                 {temporary && (
@@ -476,20 +481,30 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
           <CardExport key={payload} card={me} ios={ios} />
         </Modal>
       )}
-      {(overlay === "edit" || overlay === "add") && (
-        <Modal title={overlay === "add" ? "명함 추가" : "명함 편집"} close={close}>
+      {(overlay === "edit" || overlay === "add" || duplicating) && (
+        <Modal
+          title={duplicating ? "명함 복제" : overlay === "add" ? "명함 추가" : "명함 편집"}
+          close={close}
+        >
           <CardEditor
             card={editing?.card ?? { ...blank, theme: me.theme, design: me.design }}
-            initialLabel={editing?.label ?? ""}
+            initialLabel={
+              duplicating && editing ? copyLabel(list, editing) : (editing?.label ?? "")
+            }
+            duplicating={duplicating}
             photosEnabled={photosEnabled}
             onPhotoDeleted={removePhoto}
             save={(card, label) => {
-              const saved = commit((previous) => saveOwnCard(previous, editing, card, label));
+              const saved = commit((previous) =>
+                duplicating && editing
+                  ? duplicateOwnCard(previous, editing, card, label)
+                  : saveOwnCard(previous, editing, card, label),
+              );
               if (saved) finish();
               return saved;
             }}
             clear={
-              editing
+              editing && !duplicating
                 ? () => {
                     commit((previous) => deleteOwnCard(previous, editing));
                     finish();
@@ -536,8 +551,9 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
             </p>
             <h3>내 명함 여러 장 쓰기</h3>
             <p>
-              첫 명함을 저장한 뒤 명함 추가를 누르세요. 명함 구분에 개인용, 업무용처럼 적어 두면
-              나만 볼 수 있어요. 보내기 화면에서 선택한 한 장만 공유돼요.
+              첫 명함을 저장한 뒤 명함 추가를 누르면 빈 양식이 열려요. 기존 내용을 쓰려면 명함을
+              고르고 복제를 누르세요. 명함 구분에 적은 이름은 나만 볼 수 있어요. 보내기 화면에서
+              선택한 한 장만 공유돼요.
             </p>
             <h3>QR 코드와 링크</h3>
             <p>

@@ -127,8 +127,8 @@ export function UploadedPhotos({
           {confirm === photo.id && (
             <>
               <p>
-                서버에서 사진을 영구 삭제할까요? 공유한 링크로는 사진을 볼 수 없게 돼요. 이미
-                내려받은 사본이나 브라우저에 임시 저장된 사진은 남을 수 있어요.
+                서버에서 사진을 영구 삭제할까요? 이 사진을 쓰는 모든 명함과 이미 공유한 링크에서
+                사진을 볼 수 없게 돼요. 내려받거나 브라우저에 임시 저장한 사진은 남을 수 있어요.
               </p>
               {photo.url === card.photo && !card.phone && !card.email && !card.web && (
                 <p>

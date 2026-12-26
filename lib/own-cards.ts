@@ -92,6 +92,27 @@ export function saveOwnCard(
   return { items, activeId: entry.id };
 }
 
+export function copyLabel(list: OwnCards, source: OwnCard) {
+  const base =
+    source.label.replace(/ 복사본(?: [0-9]+)?$/, "") || source.card.company || source.card.name;
+  const used = new Set(list.items.map((item) => item.label));
+  for (let number = 1; ; number++) {
+    const suffix = number === 1 ? " 복사본" : " 복사본 " + number;
+    let prefix = "";
+    for (const char of base) {
+      if (prefix.length + char.length + suffix.length > LABEL_LIMIT) break;
+      prefix += char;
+    }
+    const label = prefix.trimEnd() + suffix;
+    if (!used.has(label)) return label;
+  }
+}
+
+export function duplicateOwnCard(list: OwnCards, source: OwnCard, card: Card, label: string) {
+  checkVersion(list, source);
+  return saveOwnCard(list, null, card, label);
+}
+
 export function importOwnCard(list: OwnCards, card: Card) {
   const payload = encodeCard(card);
   const match = list.items.find((item) => encodeCard(item.card) === payload);

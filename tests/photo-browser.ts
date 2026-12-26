@@ -69,6 +69,11 @@ async function main() {
     const manage = () => page.getByText("올린 사진 관리", { exact: true }).click();
     const saved = async () =>
       decodeCard(await page.evaluate(() => localStorage.getItem("wavecard.own") || ""));
+    const attachedPhotos = () =>
+      page.evaluate(() => {
+        const list = JSON.parse(localStorage.getItem("wavecard.own.v2")!);
+        return list.items.map((item: { card: { photo: string } }) => item.card.photo);
+      });
     const bytes = await sharp({
       create: { width: 20, height: 10, channels: 3, background: "white" },
     })
@@ -99,6 +104,12 @@ async function main() {
       !JSON.stringify(await page.evaluate(() => ({ ...localStorage }))).includes(cookie.value),
     );
     await page.reload({ waitUntil: "networkidle" });
+    await button("명함 복제").click();
+    await page.getByText(/원본과 같은 명함 사진 링크/).waitFor();
+    assert.equal(await page.getByText("올린 사진 관리", { exact: true }).count(), 0);
+    await button("새 명함으로 저장").click();
+    assert.deepEqual(await attachedPhotos(), [photo, photo]);
+    assert.equal(files.size, 1);
     await button("명함 편집").click();
     await manage();
     if (process.env.PHOTO_SCREENSHOT) {
@@ -106,6 +117,7 @@ async function main() {
       await page.screenshot({ path: process.env.PHOTO_SCREENSHOT.replace(".png", "-list.png") });
     }
     await button("서버에서 삭제").click();
+    await page.getByText(/이 사진을 쓰는 모든 명함/).waitFor();
     await button("취소").click();
     assert.equal(files.size, 1);
     await button("서버에서 삭제").click();
@@ -125,6 +137,7 @@ async function main() {
     if (process.env.PHOTO_SCREENSHOT) {
       await page.screenshot({ path: process.env.PHOTO_SCREENSHOT.replace(".png", "-done.png") });
     }
+    assert.deepEqual(await attachedPhotos(), ["", ""]);
     assert.equal((await saved())?.photo, "");
     assert.equal((await saved())?.email, "test@example.com");
     await button("닫기").click();
@@ -161,7 +174,7 @@ async function main() {
     console.log(
       "PASS",
       useWebKit ? "WebKit" : "Chromium",
-      "cookie, cancel, retry, delete, detach, restore draft",
+      "cookie, duplicate, shared link, cancel, retry, delete, detach, restore draft",
     );
   } finally {
     await browser.close();

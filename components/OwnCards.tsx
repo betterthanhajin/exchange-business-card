@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Copy, Plus } from "lucide-react";
 import {
   chooseOwnCard,
   emptyOwnCards,
@@ -71,10 +71,12 @@ export function useOwnCards(notify: (message: string) => void) {
 export function OwnCardPicker({
   list,
   choose,
+  duplicate,
   add,
 }: {
   list: OwnCards;
   choose: (id: string) => void;
+  duplicate: () => void;
   add: () => void;
 }) {
   return (
@@ -93,6 +95,10 @@ export function OwnCardPicker({
           </option>
         ))}
       </select>
+      <button type="button" className="text-button" aria-label="명함 복제" onClick={duplicate}>
+        <Copy size={16} />
+        복제
+      </button>
       <button type="button" className="text-button" onClick={add}>
         <Plus size={16} />
         명함 추가
