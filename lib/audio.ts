@@ -19,7 +19,10 @@ type Quiet = {
 };
 
 const ASSET_PREFIX = "/quietjs/";
-const PROFILE = "ultrasonic";
+export type AudioMode = "ultrasonic" | "audible";
+// At 19 kHz, a 34-byte frame takes about 0.51 s. Reserve time for playback
+// startup and flushing inside the 60 s timeout, even for large photo links.
+const FRAME_BUDGET = 80;
 const ATTEMPT_TIMEOUT = 60_000;
 const LOAD_TIMEOUT = 15_000;
 let loading: Promise<void> | undefined;
@@ -112,11 +115,16 @@ function runAttempt(
   return cleanup;
 }
 
-export function sendAudio(payload: string, onDone: () => void, onError: (error: Error) => void) {
+export function sendAudio(
+  payload: string,
+  onDone: () => void,
+  onError: (error: Error) => void,
+  mode: AudioMode = "ultrasonic",
+) {
   return runAttempt((finish) => {
     const quiet = getQuiet();
     const sender = quiet.transmitter({
-      profile: PROFILE,
+      profile: mode,
       clampFrame: false,
       onFinish: () => finish(onDone),
       onError: (error) => finish(() => onError(error)),
@@ -132,6 +140,10 @@ export function sendAudio(payload: string, onDone: () => void, onError: (error: 
         offset += frame.byteLength;
       }
       sender.transmit(bytes.buffer);
+      // Keep the transfer ID so a late listener can fill gaps from the replay.
+      // Separate calls keep the final short frame from swallowing the next header.
+      const replayCount = Math.min(frames.length, FRAME_BUDGET - frames.length);
+      if (replayCount > 0) sender.transmit(bytes.buffer.slice(0, replayCount * sender.frameLength));
     } catch (error) {
       sender.destroy();
       throw error;
@@ -144,12 +156,13 @@ export function receiveAudio(
   onReady: () => void,
   onMessage: (payload: string) => void,
   onError: (error: Error) => void,
+  options: { mode?: AudioMode; onProgress?: (received: number, total: number) => void } = {},
 ) {
-  const assemble = createAssembler();
+  const assemble = createAssembler(options.onProgress);
   return runAttempt(
     (finish) =>
       getQuiet().receiver({
-        profile: PROFILE,
+        profile: options.mode ?? "ultrasonic",
         onCreate: onReady,
         onReceive: (frame) => {
           const payload = assemble(frame);

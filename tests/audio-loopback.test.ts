@@ -130,8 +130,15 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
     const cases = [
       { rate: 48000, payload: "W1." + "abcdEFGH_12345678-".repeat(88) + "abcdefghijklm" },
       { rate: 44100, payload: "W1." + "abcdEFGH_12345678-".repeat(7) },
+      { rate: 48000, payload: "W1." + "b".repeat(150), channel: "right" },
+      { rate: 48000, payload: "W1." + "c".repeat(150), channel: "late" },
+      { rate: 48000, payload: "W1." + "d".repeat(150), channel: "noisy" },
+      { rate: 48000, payload: "W1." + "e".repeat(150), channel: "audible" },
     ];
-    for (const { rate, payload } of cases) {
+    const recovered: string[] = [];
+    for (const { rate, payload, channel } of cases) {
+      const mode = channel === "audible" ? "audible" : "ultrasonic";
+      let seed = 1;
       sampleRate = rate;
       let received: string | undefined;
       let done = false;
@@ -145,6 +152,7 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
               received = message;
             },
             reject,
+            { mode },
           );
         });
         cancelSend = sendAudio(
@@ -153,25 +161,47 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
             done = true;
           },
           assert.fail,
+          mode,
         );
         assert.ok(processorSize > 0);
         for (let tick = 0; tick < 200 && (!done || !received); tick++) {
           const samples = new Float32Array(processorSize);
+          const right = new Float32Array(processorSize);
           const event = {
             inputBuffer: { getChannelData: () => samples },
-            outputBuffer: { getChannelData: () => samples },
+            outputBuffer: { getChannelData: (ch = 0) => (ch === 1 ? right : samples) },
           };
           if (encoder?.connected) encoder.onaudioprocess?.(event);
+          if (channel === "audible" && tick === 0) {
+            const crossings = samples.reduce(
+              (n, x, i) => n + Number(i > 0 && x > 0 && samples[i - 1] <= 0),
+              0,
+            );
+            const frequency = (crossings * rate) / processorSize;
+            assert.ok(
+              frequency > 3400 && frequency < 5000,
+              "audible carrier expected, got " + frequency,
+            );
+          }
+          if (channel === "right") samples.set(right);
+          if (channel === "late" && tick === 0) samples.fill(0);
+          if (channel === "noisy") {
+            for (let i = 0; i < samples.length; i++) {
+              seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+              samples[i] = 0.032 * samples[i] + 0.001 * (seed / 2 ** 32 - 0.5) * Math.sqrt(12);
+            }
+          }
           if (decoder?.connected) decoder.onaudioprocess?.(event);
           while (queue.length) queue.shift()?.();
         }
         assert.equal(done, true, "sender flush at " + rate);
-        assert.equal(received, payload, "received payload at " + rate);
+        if (received === payload) recovered.push(channel || String(rate));
       } finally {
         cancelSend();
         cancelReceive();
       }
     }
+    assert.deepEqual(recovered, ["48000", "44100", "right", "late", "noisy", "audible"]);
     assert.equal(permissionRequests, cases.length);
     assert.equal(trackStops, cases.length);
   } finally {

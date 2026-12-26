@@ -39,7 +39,7 @@ type Transfer = {
   closed: boolean;
 };
 
-export function createAssembler() {
+export function createAssembler(onProgress?: (received: number, total: number) => void) {
   const transfers = new Map<number, Transfer>();
 
   return (frame: ArrayBuffer): string | undefined => {
@@ -72,7 +72,9 @@ export function createAssembler() {
       transfer.closed = true;
       return;
     }
+    if (previous !== undefined) return;
     transfer.parts.set(index, body);
+    onProgress?.(transfer.parts.size, count);
     if (transfer.parts.size !== count) return;
 
     const payload = Array.from({ length: count }, (_, part) => transfer.parts.get(part)).join("");

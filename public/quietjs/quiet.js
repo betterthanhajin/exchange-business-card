@@ -337,12 +337,13 @@ var Quiet = (function() {
 
         var onaudioprocess = function(e) {
             var output_l = e.outputBuffer.getChannelData(0);
+            var output_r = e.outputBuffer.getChannelData(1);
 
             if (played === true) {
                 // we've already played what's in sample_view, and it hasn't been
                 //   rewritten for whatever reason, so just play out silence
                 for (var i = 0; i < sampleBufferSize; i++) {
-                    output_l[i] = 0;
+                    output_l[i] = output_r[i] = 0;
                 }
                 return;
             }
@@ -350,6 +351,7 @@ var Quiet = (function() {
             played = true;
 
             output_l.set(sample_view);
+            output_r.set(sample_view);
             window.setTimeout(writebuf, 0);
         };
 
@@ -368,7 +370,7 @@ var Quiet = (function() {
                 // user action
                 var script_processor = (audioCtx.createScriptProcessor || audioCtx.createJavaScriptNode);
                 // we want a single input because some implementations will not run a node without some kind of source
-                // we want two outputs so that we can explicitly silence the right channel and no mixing will occur
+                // A phone may route either output to its main speaker. Mirror both channels.
                 transmitter = script_processor.call(audioCtx, sampleBufferSize, 1, 2);
                 transmitter.onaudioprocess = onaudioprocess;
                 // put an input node on the graph. some browsers require this to run our script processor

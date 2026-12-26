@@ -31,9 +31,9 @@ test("malformed payloads and inconsistent fragments do not produce messages", ()
   assert.equal(assemble(new ArrayBuffer(2)), undefined);
 });
 
-test("sending plays framed data once and cancellation ignores late completion", () => {
+test("sending repeats the same transfer and cancellation ignores late completion", () => {
   let destroyed = 0;
-  let wroteBytes = 0;
+  const writes: ArrayBuffer[] = [];
   let done = 0;
   let complete = () => {};
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -46,7 +46,7 @@ test("sending plays framed data once and cancellation ignores late completion", 
           return {
             frameLength: 34,
             transmit: (data: ArrayBuffer) => {
-              wroteBytes += data.byteLength;
+              writes.push(data);
             },
             destroy: () => {
               destroyed++;
@@ -65,8 +65,9 @@ test("sending plays framed data once and cancellation ignores late completion", 
       },
       assert.fail,
     );
-    assert.ok(wroteBytes > payload.length);
     cleanup();
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[0], writes[1]);
     cleanup();
     complete();
     assert.equal(done, 0);
@@ -85,4 +86,16 @@ test("sending plays framed data once and cancellation ignores late completion", 
     if (original) Object.defineProperty(globalThis, "window", original);
     else Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("progress counts only distinct, valid frames and stops after completion", () => {
+  const progress: number[][] = [];
+  const take = createAssembler((count, total) => progress.push([count, total]));
+  const frames = framePayload("W1." + "x".repeat(50), 2, 34);
+  for (const frame of [frames[2], frames[2], frames[1], new ArrayBuffer(1), ...frames]) take(frame);
+  assert.deepEqual(progress, [
+    [1, 3],
+    [2, 3],
+    [3, 3],
+  ]);
 });

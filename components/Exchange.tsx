@@ -140,6 +140,9 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
     "loading",
   );
   const [message, setMessage] = useState("");
+  const [audible, setAudible] = useState(false);
+  const mode = audible ? "audible" : "ultrasonic";
+  const [progress, setProgress] = useState("");
   const stop = useRef<() => void>();
   const running = phase === "active" || phase === "asking";
 
@@ -176,8 +179,21 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
     };
   }, []);
 
+  useEffect(() => {
+    if (sending || phase !== "active" || progress) return;
+    const timer = setTimeout(() => {
+      setProgress(
+        audible
+          ? "신호가 없어요. 양쪽 모두 소리 모드인지 확인하고 다시 보내세요."
+          : "신호가 없어요. 수신을 중지한 뒤 양쪽 모두 소리 모드로 전환해 보세요.",
+      );
+    }, 9000);
+    return () => clearTimeout(timer);
+  }, [audible, phase, sending, progress]);
+
   function activate() {
     setMessage("");
+    setProgress("");
     if (phase === "failed") return setPhase("loading");
     if (running) {
       stop.current?.();
@@ -187,11 +203,11 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
     function fail(error: Error) {
       setPhase("idle");
       setMessage(
-        error.name === "NotAllowedError"
+        !sending && error.name === "NotAllowedError"
           ? "마이크 권한을 허용한 뒤 다시 시도하세요."
           : error.name === "TimeoutError"
-            ? "시간이 초과됐어요. 두 기기를 가까이 두고 다시 시도하세요."
-            : "이 기기에서 초음파를 사용할 수 없어요. QR 코드를 이용해 주세요.",
+            ? "시간이 초과됐어요. 두 기기에서 같은 모드를 선택하고 다시 시도하세요."
+            : "소리 신호를 처리할 수 없어요. QR 코드를 이용해 주세요.",
       );
     }
     setPhase(sending ? "active" : "asking");
@@ -200,9 +216,10 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
           payload,
           () => {
             setPhase("idle");
-            setMessage("신호를 보냈어요. 상대방이 명함을 받았는지 확인하세요.");
+            setMessage("신호 재생이 끝났어요. 상대방 화면에 명함이 떴는지 확인하세요.");
           },
           fail,
+          mode,
         )
       : receiveAudio(
           () => setPhase("active"),
@@ -213,7 +230,25 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
             else setMessage("명함 정보를 읽지 못했어요. 다시 받아 주세요.");
           },
           fail,
+          {
+            mode,
+            onProgress: (received, total) =>
+              setProgress("명함을 받고 있어요. " + received + "/" + total + "조각"),
+          },
         );
+  }
+  function guidance() {
+    if (phase === "loading") return "소리 전송을 준비하고 있어요.";
+    if (phase === "failed") return "소리 전송 기능을 불러오지 못했어요.";
+    if (phase === "asking") return "마이크 사용을 허용해 주세요.";
+    if (phase === "active")
+      return sending
+        ? "신호를 보내고 있어요. 두 기기를 가까이 두세요."
+        : progress || "수신 준비 완료. 상대방이 지금 보내기를 누르면 돼요.";
+    if (audible) return "양쪽 모두 소리 모드를 선택하세요. 보낼 때 삐 소리가 나요.";
+    return sending
+      ? "상대방이 수신 준비를 마치면 가까이에서 보내세요. 주변 기기도 받을 수 있어요."
+      : "마이크로 최대 60초간 신호를 받아요. 먼저 받기를 누르세요.";
   }
   const label =
     phase === "loading"
@@ -222,9 +257,7 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
         ? "다시 시도"
         : running
           ? "중지"
-          : sending
-            ? "초음파 보내기"
-            : "초음파 받기";
+          : (audible ? "소리로 " : "초음파 ") + (sending ? "보내기" : "받기");
   return (
     <>
       <div className="stage">
@@ -232,26 +265,25 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
           <Radio size={68} strokeWidth={1.6} />
         </div>
       </div>
-      <p role="status">
-        {message ||
-          (phase === "failed"
-            ? "초음파 기능을 불러오지 못했어요."
-            : phase === "asking"
-              ? "마이크 사용을 허용해 주세요."
-              : running
-                ? sending
-                  ? "신호를 보내고 있어요."
-                  : "근처에서 보내는 명함을 기다리고 있어요."
-                : sending
-                  ? "상대방이 받기를 누르면 가까이에서 보내세요. 주변 기기도 받을 수 있어요."
-                  : "버튼을 누르면 마이크로 최대 60초간 명함을 받아요.")}
-      </p>
+      <p role="status">{message || guidance()}</p>
       <div className="actions">
         <button className="primary" onClick={activate} disabled={phase === "loading"}>
           {running ? <Square /> : <AudioLines />}
           {label}
         </button>
       </div>
+      {phase === "idle" && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            setAudible(!audible);
+            setMessage("");
+          }}
+        >
+          {audible ? "초음파로 전환" : "소리 모드로 전환"}
+        </button>
+      )}
     </>
   );
 }
