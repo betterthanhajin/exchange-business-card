@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Download, FolderOpen } from "lucide-react";
-import { vCard, type Card } from "@/lib/card";
+import { vCard } from "@/lib/card";
 import {
+  type BookCard,
   encodeBackup,
   MAX_BACKUP_BYTES,
   MAX_BACKUP_CARDS,
@@ -29,11 +30,11 @@ export function BookBackup({
   cards,
   restored,
 }: {
-  cards: Card[];
-  restored: (cards: Card[], added: number) => void;
+  cards: BookCard[];
+  restored: (added: number) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const [incoming, setIncoming] = useState<Card[]>([]);
+  const [incoming, setIncoming] = useState<BookCard[]>([]);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
   const preview = incoming.length ? mergeBook(cards, incoming) : null;
@@ -57,7 +58,7 @@ export function BookBackup({
   function restore() {
     try {
       const result = restoreBook(localStorage, incoming);
-      restored(result.cards, result.added);
+      restored(result.added);
     } catch {
       setError(
         "복원하지 못했어요. 기존 명함은 그대로예요. 브라우저 저장 공간을 확인한 뒤 다시 시도해 주세요.",
@@ -71,8 +72,8 @@ export function BookBackup({
         <>
           <h3>받은 명함 {cards.length}장 저장</h3>
           <p>
-            백업 파일에는 디자인과 사진 링크도 담겨요. 주소록용 파일은 휴대폰 연락처 앱에서 열 수
-            있어요.
+            백업 파일에는 모든 명함의 디자인, 사진 링크, 즐겨찾기와 폴더 이름이 담겨요. 주소록용
+            파일에는 연락처만 담겨요.
           </p>
           <p className="card-images">
             두 파일 모두 암호화되지 않아요. 연락처가 담겨 있으니 안전한 곳에 보관하세요.

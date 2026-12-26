@@ -1,21 +1,18 @@
 "use client";
 
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
   BookUser,
   Check,
   CircleHelp,
-  ContactRound,
   Download,
   ExternalLink,
   LockKeyhole,
   Pencil,
   RotateCw,
-  Search,
   Trash2,
-  X,
 } from "lucide-react";
 import { blank, Card, colors, decodeCard, encodeCard, example, vCard } from "@/lib/card";
 import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
@@ -37,8 +34,9 @@ import {
   saveOwnCard,
   type OwnCard,
 } from "@/lib/own-cards";
-import { BOOK } from "@/lib/book";
-import { BookBackup } from "./BookBackup";
+import { BOOK, readBook, updateBook, type BookState } from "@/lib/book";
+import { Book, type BookDialog } from "./Book";
+import { Modal } from "./Modal";
 
 const pages = [
   ["send", "보내기", ArrowUpRight],
@@ -47,44 +45,7 @@ const pages = [
 ] as const;
 type Page = (typeof pages)[number][0];
 type EditorMode = "edit" | "add" | "duplicate";
-type Overlay = EditorMode | "backup" | "export" | "qr" | "help" | "contact" | "invalid" | null;
-
-function Modal({
-  title,
-  close,
-  children,
-}: {
-  title: string;
-  close: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
-      }}
-    >
-      <div className="modal-body">
-        <div className="toolbar">
-          <h2>{title}</h2>
-          <button className="close" aria-label="닫기" onClick={close}>
-            <X />
-          </button>
-        </div>
-        {children}
-      </div>
-    </dialog>
-  );
-}
+type Overlay = EditorMode | BookDialog | "export" | "qr" | "help" | "contact" | "invalid" | null;
 
 function Contact({ card, saved, change }: { card: Card; saved: boolean; change: () => void }) {
   const [confirm, setConfirm] = useState(false);
@@ -137,87 +98,6 @@ function Contact({ card, saved, change }: { card: Card; saved: boolean; change: 
   );
 }
 
-function Book({
-  cards,
-  open,
-  receive,
-  backupOpen,
-  setBackupOpen,
-  restored,
-}: {
-  cards: Card[];
-  open: (card: Card) => void;
-  receive: () => void;
-  backupOpen: boolean;
-  setBackupOpen: (open: boolean) => void;
-  restored: (next: Card[], added: number) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const matches = cards.filter((c) =>
-    [c.name, c.role, c.company, c.email, c.phone]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
-  return (
-    <section className="book">
-      <div className="toolbar">
-        <h1>
-          명함첩 <small>{cards.length}</small>
-        </h1>
-        <div className="toolbar">
-          <button type="button" className="text-button" onClick={() => setBackupOpen(true)}>
-            백업·복원
-          </button>
-          <button className="secondary" onClick={receive}>
-            <ArrowDownLeft />
-            명함 받기
-          </button>
-        </div>
-      </div>
-      {backupOpen && (
-        <Modal title="명함첩 백업·복원" close={() => setBackupOpen(false)}>
-          <BookBackup
-            cards={cards}
-            restored={(next, added) => {
-              setQuery("");
-              restored(next, added);
-            }}
-          />
-        </Modal>
-      )}
-      {cards.length === 0 ? (
-        <div className="empty">
-          <ContactRound size={48} />
-          <h2>아직 받은 명함이 없어요</h2>
-          <p>명함을 받은 뒤 ‘명함첩에 저장’을 눌러 보세요.</p>
-        </div>
-      ) : (
-        <>
-          <label className="search">
-            <Search size={19} />
-            <input
-              type="search"
-              aria-label="명함 검색"
-              placeholder="이름, 회사, 연락처 검색"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <div className="grid">
-            {matches.map((c) => (
-              <button key={encodeCard(c)} onClick={() => open(c)}>
-                <BusinessCard card={c} />
-              </button>
-            ))}
-          </div>
-          {!matches.length && <p>일치하는 명함이 없어요.</p>}
-        </>
-      )}
-    </section>
-  );
-}
-
 export default function Workspace({ photosEnabled }: { photosEnabled: boolean }) {
   const [page, setPage] = useState<Page>("send");
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -225,7 +105,8 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   const duplicating = overlay === "duplicate";
   const [editing, setEditing] = useState<OwnCard | null>(null);
   const [sample, setSample] = useState(example);
-  const [cards, setCards] = useState<Card[]>([]);
+  const [book, setBook] = useState<BookState>({ cards: [], folders: [] });
+  const { cards } = book;
   const [selected, setSelected] = useState<Card | null>(null);
   const [pending, setPending] = useState("");
   const [flipped, setFlipped] = useState(false);
@@ -245,11 +126,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
     function restore(event?: StorageEvent) {
       if (event?.key && event.key !== BOOK) return;
       try {
-        const data: unknown = JSON.parse(localStorage.getItem(BOOK) || "[]");
-        if (Array.isArray(data))
-          setCards(
-            data.flatMap((item) => (typeof item === "string" ? decodeCard(item) || [] : [])),
-          );
+        setBook(readBook(localStorage, true));
       } catch {
         setNotice("이 브라우저에서 저장된 명함을 읽지 못했어요.");
       }
@@ -322,19 +199,25 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       setFlipped(false);
     }
   }
+  function saveBook(next: BookState) {
+    try {
+      updateBook(localStorage, book, next);
+      setBook(next);
+      setNotice("");
+      return true;
+    } catch {
+      setNotice("저장하지 못했어요. 다른 탭의 변경 사항과 저장 공간을 확인하세요.");
+      return false;
+    }
+  }
   function changeBook() {
     if (!selected) return;
     const next = saved
       ? cards.filter((c) => encodeCard(c) !== encodeCard(selected))
       : [selected, ...cards];
     setOverlay(null);
-    try {
-      localStorage.setItem(BOOK, JSON.stringify(next.map(encodeCard)));
-      setCards(next);
+    if (saveBook({ ...book, cards: next }))
       setNotice(saved ? "명함을 삭제했어요." : "명함첩에 저장했어요.");
-    } catch {
-      setNotice("저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.");
-    }
   }
   function close() {
     setEditing(null);
@@ -379,13 +262,14 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       <main>
         {page === "book" ? (
           <Book
-            cards={cards}
+            book={book}
             open={openContact}
             receive={() => setPage("receive")}
-            backupOpen={overlay === "backup"}
-            setBackupOpen={(open) => setOverlay(open ? "backup" : null)}
-            restored={(next, added) => {
-              setCards(next);
+            dialog={overlay === "backup" || overlay === "folders" ? overlay : null}
+            setDialog={setOverlay}
+            save={saveBook}
+            restored={(added) => {
+              setBook(readBook(localStorage));
               setOverlay(null);
               setNotice(
                 added ? "명함 " + added + "장을 복원했어요." : "모두 명함첩에 있는 명함이에요.",
@@ -601,6 +485,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
               두 기기에서 초음파를 선택하세요. 받는 쪽에서 초음파 받기를 누르고 마이크 사용을
               허용하세요. 수신 준비 완료가 뜨면 가까이에서 보내세요. 주변 기기도 받을 수 있어요.
               신호가 안 잡히면 보내는 쪽만 소리 모드로 전환하세요. 이때는 삐 소리가 나요.
+            </p>
+            <h3>명함첩 정리하기</h3>
+            <p>
+              명함 아래에서 별표를 누르거나 폴더를 선택하세요. 위쪽 즐겨찾기와 폴더 필터는 검색과
+              함께 쓸 수 있어요. 폴더를 삭제하면 그 안의 명함은 미분류로 옮겨요.
             </p>
             <h3>받은 명함 보관하기</h3>
             <p>
