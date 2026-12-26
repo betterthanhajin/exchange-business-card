@@ -48,6 +48,7 @@ try {
       const localAsset =
         url.pathname.startsWith("/_next/static/") ||
         url.pathname === "/icon.svg" ||
+        (url.pathname === "/manifest.webmanifest" && !url.search) ||
         url.pathname.startsWith("/cdn-cgi/scripts/");
       if (
         r.method() !== "GET" ||

@@ -21,6 +21,7 @@ import { blank, Card, colors, decodeCard, encodeCard, example, parseCard, vCard 
 import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
 import { Exchange, QR, PrintableQR } from "./Exchange";
 import { MAX_PAYLOAD_SIZE } from "@/lib/card-media";
+import { HomeScreenGuide, useHomeScreen } from "./HomeScreen";
 import { CardEditor } from "./CardEditor";
 
 const OWN = "wavecard.own";
@@ -193,6 +194,8 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   const [pending, setPending] = useState("");
   const [flipped, setFlipped] = useState(false);
   const [notice, setNotice] = useState("");
+  const { installed, ios, offlineReady } = useHomeScreen();
+  const canImport = installed && !mine && !localDraft;
   const me = mine || sample;
   const payload = encodeCard(me);
   const link = origin ? origin + "/#" + payload : "";
@@ -383,6 +386,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                     뒤집기
                   </button>
                 </div>
+                {canImport && (
+                  <button className="text-button" onClick={() => setOverlay("help")}>
+                    내 명함 가져오기
+                  </button>
+                )}
               </section>
             ) : (
               <section className="receive-copy">
@@ -408,6 +416,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
           </div>
         )}
       </main>
+      {ios && !installed && sending && (
+        <button className="text-button" onClick={() => setOverlay("help")}>
+          아이폰 홈 화면에 추가하는 방법
+        </button>
+      )}
       <footer>
         <LockKeyhole size={15} />
         명함첩은 이 브라우저에만 저장돼요.
@@ -447,6 +460,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       {overlay === "help" && (
         <Modal title="사용 방법" close={close}>
           <div className="guide">
+            <HomeScreenGuide
+              installed={installed}
+              offlineReady={offlineReady}
+              importCard={canImport ? update : undefined}
+            />
             <h3>내 명함 만들기</h3>
             <p>
               명함 아래에서 디자인과 색상을 고르고 명함 편집에서 내 정보를 입력하세요. 저장한 명함은
