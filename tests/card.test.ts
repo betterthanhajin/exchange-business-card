@@ -63,3 +63,10 @@ test("photo cards require an HTTPS photo and never embed the image bytes", () =>
   assert.deepEqual(decodeCard(encodeCard(photo)), photo);
   assert.equal(parseCard({ ...photo, photo: "data:text/plain,x" }), null);
 });
+
+test("preserve the only contact in a photo-only vCard", () => {
+  const photo = "https://example.com/card.webp";
+  assert.ok(
+    vCard({ ...card, phone: "", web: "", email: "", photo }).includes("URL:" + photo + "\r\n"),
+  );
+});

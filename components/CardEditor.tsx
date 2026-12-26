@@ -25,6 +25,7 @@ export function CardEditor({
   const [draft, setDraft] = useState(card);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [pending, setPending] = useState<File | null>(null);
   const [reset, setReset] = useState(false);
 
   async function upload(file: File) {
@@ -38,6 +39,7 @@ export function CardEditor({
       if (!res.ok) throw new Error();
       const { url } = await res.json();
       setDraft((d) => ({ ...d, photo: url }));
+      setPending(null);
     } catch {
       setError("업로드하지 못했어요. 사진 형식과 저장소 설정을 확인해 주세요.");
     } finally {
@@ -47,6 +49,8 @@ export function CardEditor({
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (pending || uploading)
+      return setError("선택한 사진을 공개 업로드하거나 선택을 취소해 주세요.");
     if (!draft.name.trim()) return setError("이름을 입력해 주세요.");
     if (![draft.phone, draft.email, draft.web, draft.photo].some((v) => v.trim()))
       return setError("연락처를 한 가지 이상 입력해 주세요.");
@@ -63,7 +67,9 @@ export function CardEditor({
         <button
           type="button"
           className="text-button"
+          disabled={uploading}
           onClick={() => {
+            setPending(null);
             setDraft({ ...blank, theme: draft.theme });
             setError("");
             setReset(false);
@@ -92,18 +98,49 @@ export function CardEditor({
         <details className="upload">
           <summary>명함 사진 첨부</summary>
           <p>
-            사진을 선택하면 공개 저장소에 바로 올라갑니다. 명함에서 떼어도 원본은 저장소에 남습니다.
+            공개 업로드를 누르면 누구나 링크로 사진을 볼 수 있어요. 첨부를 해제해도 사진은 저장소에
+            남아요.
           </p>
-          <input
-            type="file"
-            aria-label="명함 사진 선택"
-            accept="image/png,image/jpeg,image/webp"
-            disabled={uploading}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void upload(file);
-            }}
-          />
+          {!pending ? (
+            <input
+              type="file"
+              aria-label="명함 사진 선택"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={uploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setPending(file);
+                  setError("");
+                }
+              }}
+            />
+          ) : (
+            <>
+              <p style={{ overflowWrap: "anywhere" }}>{pending.name}</p>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={uploading}
+                  onClick={() => {
+                    setPending(null);
+                    setError("");
+                  }}
+                >
+                  선택 취소
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={uploading}
+                  onClick={() => void upload(pending)}
+                >
+                  공개 업로드
+                </button>
+              </div>
+            </>
+          )}
         </details>
       )}
       {draft.photo && (
@@ -118,7 +155,7 @@ export function CardEditor({
       <p className={error ? "error" : ""} role="status">
         {error || "이름과 연락처 한 가지를 입력하세요. 이 브라우저에 저장돼요."}
       </p>
-      <button type="submit" className="primary" disabled={uploading}>
+      <button type="submit" className="primary" disabled={uploading || Boolean(pending)}>
         {uploading ? "사진 업로드 중" : "저장하기"}
       </button>
       {clear && (

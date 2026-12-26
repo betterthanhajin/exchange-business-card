@@ -33,7 +33,7 @@ export function Receive({ onCard }: { onCard: (card: Card) => void }) {
       active = false;
       clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
-      element.srcObject = null;
+      if (element.srcObject === stream) element.srcObject = null;
     }
     function exit() {
       stop();

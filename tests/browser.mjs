@@ -39,9 +39,27 @@ try {
   const sender = await session(1280);
   const receiver = await session(390);
   await button(sender, "명함 편집").click();
+  if (await sender.locator("details.upload").count()) {
+    let uploads = 0;
+    await sender.route("**/api/image-upload", (route) => {
+      uploads++;
+      return route.fulfill({ json: { url: "https://example.com/photo.webp" } });
+    });
+    await sender.locator("details.upload summary").click();
+    await sender.getByLabel("명함 사진 선택").setInputFiles({
+      name: "test.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("offline"),
+    });
+    await sender.waitForTimeout(150);
+    assert.equal(uploads, 0, "Selecting a photo must not publish it");
+    await button(sender, "공개 업로드").click();
+    await button(sender, "첨부 해제").waitFor();
+    assert.equal(uploads, 1);
+  }
   await button(sender, "새로 작성").click();
   await sender.getByLabel("이름", { exact: true }).fill("테스트 김");
-  await sender.getByLabel("이메일", { exact: true }).fill("kim@example.org");
+  await sender.getByLabel("이메일", { exact: true }).fill("kim%2Bdemo@example.org");
   await button(sender, "저장하기").click();
   await sender.reload({ waitUntil: "networkidle" });
   await sender.getByText("테스트 김", { exact: true }).first().waitFor();
@@ -51,6 +69,10 @@ try {
   assert.ok(link.startsWith(base + "/#W1."));
   await receiver.goto(link);
   await receiver.getByRole("dialog").getByText("테스트 김", { exact: true }).waitFor();
+  assert.equal(
+    await receiver.getByRole("link", { name: "kim%2Bdemo@example.org" }).getAttribute("href"),
+    "mailto:kim%252Bdemo@example.org",
+  );
   const [file] = await Promise.all([
     receiver.waitForEvent("download"),
     receiver.getByRole("link", { name: "연락처 저장" }).click(),
@@ -84,6 +106,37 @@ try {
   await button(receiver, "카메라 켜기").click();
   await receiver.getByText(/카메라를 열 수 없/).waitFor();
   assert.equal(await receiver.evaluate(() => window.requests.length), 2);
+  // A canceled permission dialog can resolve after a second camera has started.
+  await receiver.evaluate(() => {
+    window.grants = [];
+    window.stopped = [];
+    navigator.mediaDevices.getUserMedia = () =>
+      new Promise((resolve) =>
+        window.grants.push((id) =>
+          resolve({
+            id,
+            getTracks: () => [{ stop: () => window.stopped.push(id) }],
+          }),
+        ),
+      );
+    Object.defineProperty(document.querySelector("video"), "srcObject", {
+      writable: true,
+      value: null,
+    });
+    HTMLMediaElement.prototype.play = async () => {};
+  });
+  await button(receiver, "카메라 켜기").click();
+  await receiver.waitForFunction(() => window.grants.length === 1);
+  await button(receiver, "카메라 끄기").click();
+  await button(receiver, "카메라 켜기").click();
+  await receiver.waitForFunction(() => window.grants.length === 2);
+  await receiver.evaluate(() => window.grants[1]("second"));
+  await receiver.evaluate(() => window.grants[0]("first"));
+  assert.equal(
+    await receiver.evaluate(() => document.querySelector("video").srcObject?.id),
+    "second",
+  );
+  assert.deepEqual(await receiver.evaluate(() => window.stopped), ["first"]);
   await button(receiver, "보내기").click();
   for (const width of [320, 375, 430, 768, 920, 1440]) {
     await receiver.setViewportSize({ width, height: 822 });

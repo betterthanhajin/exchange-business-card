@@ -148,6 +148,7 @@ export function vCard(card: Card) {
       card.phone && "TEL;TYPE=CELL:" + card.phone,
       card.email && "EMAIL;TYPE=INTERNET:" + card.email,
       card.web && "URL:" + card.web,
+      card.photo && "URL:" + card.photo,
       "END:VCARD",
     ]
       .filter(Boolean)

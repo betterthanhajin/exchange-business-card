@@ -76,7 +76,9 @@ function Contact({ card, saved, change }: { card: Card; saved: boolean; change: 
       <BusinessCard card={card} />
       <div className="details-list">
         {card.phone && <a href={"tel:" + card.phone}>{card.phone}</a>}
-        {card.email && <a href={"mailto:" + card.email}>{card.email}</a>}
+        {card.email && (
+          <a href={"mailto:" + encodeURIComponent(card.email).replace("%40", "@")}>{card.email}</a>
+        )}
         {card.web && (
           <a href={card.web} target="_blank" rel="noreferrer">
             {card.web}
