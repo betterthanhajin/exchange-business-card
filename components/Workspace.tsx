@@ -17,16 +17,25 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { blank, Card, colors, decodeCard, encodeCard, example, parseCard, vCard } from "@/lib/card";
+import { blank, Card, colors, decodeCard, encodeCard, example, vCard } from "@/lib/card";
 import { BusinessCard, DesignPicker, Mark, Palette } from "./BusinessCard";
 import { Exchange, QR, PrintableQR } from "./Exchange";
 import { MAX_PAYLOAD_SIZE } from "@/lib/card-media";
 import { HomeScreenGuide, useHomeScreen } from "./HomeScreen";
 import { CardExport } from "./CardExport";
 import { CardEditor } from "./CardEditor";
+import { OwnCardPicker, useOwnCards } from "./OwnCards";
+import {
+  chooseOwnCard,
+  currentCard,
+  deleteOwnCard,
+  detachPhoto,
+  importOwnCard,
+  isDraft,
+  saveOwnCard,
+  type OwnCard,
+} from "@/lib/own-cards";
 
-const OWN = "wavecard.own";
-const DRAFT = "wavecard.draft";
 const BOOK = "wavecard.contacts";
 const pages = [
   ["send", "보내기", ArrowUpRight],
@@ -34,7 +43,7 @@ const pages = [
   ["book", "명함첩", BookUser],
 ] as const;
 type Page = (typeof pages)[number][0];
-type Overlay = "edit" | "export" | "qr" | "help" | "contact" | "invalid" | null;
+type Overlay = "edit" | "add" | "export" | "qr" | "help" | "contact" | "invalid" | null;
 
 function Modal({
   title,
@@ -187,8 +196,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   const [page, setPage] = useState<Page>("send");
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [origin, setOrigin] = useState("");
-  const [mine, setMine] = useState<Card | null>(null);
-  const [localDraft, setLocalDraft] = useState<Card | null>(null);
+  const [editing, setEditing] = useState<OwnCard | null>(null);
   const [sample, setSample] = useState(example);
   const [cards, setCards] = useState<Card[]>([]);
   const [selected, setSelected] = useState<Card | null>(null);
@@ -196,18 +204,20 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   const [flipped, setFlipped] = useState(false);
   const [notice, setNotice] = useState("");
   const { installed, ios, offlineReady } = useHomeScreen();
-  const canImport = installed && !mine && !localDraft;
-  const me = mine || sample;
-  const payload = encodeCard(me);
-  const link = origin ? origin + "/#" + payload : "";
+  const { list, commit, temporary } = useOwnCards(setNotice);
+  const active = currentCard(list);
+  const canImport = installed && !active;
+  const me = active?.card ?? sample;
+  const incomplete = isDraft(me);
+  const payload = incomplete ? "" : encodeCard(me);
+  const link = origin && payload ? origin + "/#" + payload : "";
   const saved = !!selected && cards.some((c) => encodeCard(c) === encodeCard(selected));
 
   useEffect(() => {
     setOrigin(location.origin);
-    function restore() {
+    function restore(event?: StorageEvent) {
+      if (event?.key && event.key !== BOOK) return;
       try {
-        setMine(decodeCard(localStorage.getItem(OWN) || ""));
-        setLocalDraft(parseCard(JSON.parse(localStorage.getItem(DRAFT) || "null"), true));
         const data: unknown = JSON.parse(localStorage.getItem(BOOK) || "[]");
         if (Array.isArray(data))
           setCards(
@@ -233,6 +243,12 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
   }, []);
 
   useEffect(() => {
+    // An external edit or deletion must not silently replace an enlarged QR or PNG.
+    setFlipped(false);
+    setOverlay((current) => (current === "qr" || current === "export" ? null : current));
+  }, [payload]);
+
+  useEffect(() => {
     if (!pending || overlay) return;
     const card = decodeCard(pending);
     setSelected(card);
@@ -250,35 +266,20 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
     setSelected(card);
     setOverlay("contact");
   }
-  function update(card: Card | null) {
-    setOverlay(null);
-    persist(card);
+  function edit(item: OwnCard | null, add = false) {
+    setEditing(item);
+    setOverlay(add ? "add" : "edit");
   }
-  function persist(card: Card | null, draft: Card | null = null) {
-    setMine(card);
-    setLocalDraft(draft);
+  function finish() {
     setFlipped(false);
-    try {
-      if (card) localStorage.setItem(OWN, encodeCard(card));
-      else localStorage.removeItem(OWN);
-      if (draft) localStorage.setItem(DRAFT, JSON.stringify(draft));
-      else localStorage.removeItem(DRAFT);
-    } catch {
-      setNotice("저장 공간이 부족하거나 차단됐어요. 새로고침하면 변경사항이 사라져요.");
-    }
+    setOverlay(null);
+    setEditing(null);
   }
   function removePhoto(url: string) {
-    // Deletion may finish after another tab has saved a different card.
-    let current = mine;
-    try {
-      current = decodeCard(localStorage.getItem(OWN) || "");
-    } catch {
-      // If storage is blocked, still remove the link from the in-memory card.
-    }
-    if (!current || current.photo !== url) return;
-    const next = { ...current, photo: "" };
-    if (parseCard(next)) persist(next);
-    else persist(null, next);
+    commit((previous) => detachPhoto(previous, url));
+    setEditing((item) =>
+      item?.card.photo === url ? { ...item, card: { ...item.card, photo: "" } } : item,
+    );
   }
   function restyle(change: Pick<Card, "design"> | Pick<Card, "theme">) {
     const styled = { ...me, ...change };
@@ -286,8 +287,10 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       setNotice("명함 내용이 너무 길어요. 연락처나 링크를 줄인 뒤 다시 선택하세요.");
       return;
     }
-    if (mine) update(styled);
-    else {
+    if (active) {
+      commit((previous) => saveOwnCard(previous, active, styled, active.label));
+      setFlipped(false);
+    } else {
       setSample(styled);
       setFlipped(false);
     }
@@ -306,7 +309,10 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
       setNotice("저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.");
     }
   }
-  const close = () => setOverlay(null);
+  function close() {
+    setEditing(null);
+    setOverlay(null);
+  }
   const sending = page === "send";
   return (
     <>
@@ -351,10 +357,11 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
             {sending ? (
               <section className="my-card">
                 <div className="toolbar">
-                  <h1>내 명함{!mine && <small>예시</small>}</h1>
+                  <h1>내 명함{!active && <small>예시</small>}</h1>
                   <div className="toolbar">
                     <button
                       className="edit export-button"
+                      disabled={incomplete}
                       aria-label="명함 이미지 저장"
                       title="명함 이미지 저장"
                       onClick={() => setOverlay("export")}
@@ -362,23 +369,38 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                       <Download />
                       <span>이미지 저장</span>
                     </button>
-                    <button className="edit" onClick={() => setOverlay("edit")}>
+                    <button className="edit" onClick={() => edit(active)}>
                       <Pencil />
                       명함 편집
                     </button>
                   </div>
                 </div>
-                <div className={"flipper " + (flipped ? "turned" : "")}>
-                  <div className="front" aria-hidden={flipped}>
+                {active && (
+                  <OwnCardPicker
+                    list={list}
+                    choose={(id) => {
+                      commit((previous) => chooseOwnCard(previous, id));
+                      setFlipped(false);
+                    }}
+                    add={() => edit(null, true)}
+                  />
+                )}
+                {temporary && (
+                  <p className="error" role="alert">
+                    저장 공간을 사용할 수 없어 변경 사항은 이 탭에만 남아요.
+                  </p>
+                )}
+                <div className={"flipper " + (flipped && !incomplete ? "turned" : "")}>
+                  <div className="front" aria-hidden={flipped && !incomplete}>
                     <BusinessCard card={me} />
                   </div>
                   <div
                     className="back"
-                    aria-hidden={!flipped}
+                    aria-hidden={!flipped || incomplete}
                     style={{ backgroundColor: colors[me.theme] }}
                   >
                     <button
-                      tabIndex={flipped ? 0 : -1}
+                      tabIndex={flipped && !incomplete ? 0 : -1}
                       onClick={() => setOverlay("qr")}
                       aria-label="명함 뒷면 QR 코드 확대"
                     >
@@ -391,7 +413,8 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                   <Palette value={me.theme} onChange={(theme) => restyle({ theme })} />
                   <button
                     className="flip"
-                    aria-pressed={flipped}
+                    disabled={incomplete}
+                    aria-pressed={flipped && !incomplete}
                     onClick={() => setFlipped(!flipped)}
                   >
                     <RotateCw />
@@ -414,7 +437,12 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                 </p>
               </section>
             )}
-            {
+            {sending && incomplete ? (
+              <section className="panel">
+                <h2>임시 저장한 명함이에요</h2>
+                <p>명함 편집에서 연락처를 추가하면 이 명함을 보낼 수 있어요.</p>
+              </section>
+            ) : (
               <Exchange
                 paused={Boolean(overlay || pending)}
                 key={page}
@@ -424,7 +452,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
                 onCard={openContact}
                 expand={() => setOverlay("qr")}
               />
-            }
+            )}
           </div>
         )}
       </main>
@@ -443,19 +471,31 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
           {notice}
         </div>
       )}
-      {overlay === "export" && (
+      {overlay === "export" && !incomplete && (
         <Modal title="명함 이미지 저장" close={close}>
           <CardExport key={payload} card={me} ios={ios} />
         </Modal>
       )}
-      {overlay === "edit" && (
-        <Modal title="명함 편집" close={close}>
+      {(overlay === "edit" || overlay === "add") && (
+        <Modal title={overlay === "add" ? "명함 추가" : "명함 편집"} close={close}>
           <CardEditor
-            card={mine || localDraft || { ...blank, theme: me.theme, design: me.design }}
+            card={editing?.card ?? { ...blank, theme: me.theme, design: me.design }}
+            initialLabel={editing?.label ?? ""}
             photosEnabled={photosEnabled}
             onPhotoDeleted={removePhoto}
-            save={update}
-            clear={mine || localDraft ? () => update(null) : undefined}
+            save={(card, label) => {
+              const saved = commit((previous) => saveOwnCard(previous, editing, card, label));
+              if (saved) finish();
+              return saved;
+            }}
+            clear={
+              editing
+                ? () => {
+                    commit((previous) => deleteOwnCard(previous, editing));
+                    finish();
+                  }
+                : undefined
+            }
           />
         </Modal>
       )}
@@ -469,7 +509,7 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
           <p>상대방에게 새 링크나 QR 코드를 요청해 주세요.</p>
         </Modal>
       )}
-      {overlay === "qr" && (
+      {overlay === "qr" && !incomplete && (
         <Modal title={me.name + "님의 QR 코드"} close={close}>
           <PrintableQR link={link} />
         </Modal>
@@ -480,12 +520,24 @@ export default function Workspace({ photosEnabled }: { photosEnabled: boolean })
             <HomeScreenGuide
               installed={installed}
               offlineReady={offlineReady}
-              importCard={canImport ? update : undefined}
+              importCard={
+                installed
+                  ? (card) => {
+                      commit((previous) => importOwnCard(previous, card));
+                      finish();
+                    }
+                  : undefined
+              }
             />
             <h3>내 명함 만들기</h3>
             <p>
               명함 아래에서 디자인과 색상을 고르고 명함 편집에서 내 정보를 입력하세요. 저장한 명함은
               디자인을 바꾸면 바로 반영돼요.
+            </p>
+            <h3>내 명함 여러 장 쓰기</h3>
+            <p>
+              첫 명함을 저장한 뒤 명함 추가를 누르세요. 명함 구분에 개인용, 업무용처럼 적어 두면
+              나만 볼 수 있어요. 보내기 화면에서 선택한 한 장만 공유돼요.
             </p>
             <h3>QR 코드와 링크</h3>
             <p>
