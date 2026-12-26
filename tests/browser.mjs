@@ -55,22 +55,23 @@ try {
   await button(sender, "명함 편집").click();
   await button(editor, "기하학").click();
   if (await sender.locator("details.upload").count()) {
-    let uploads = 0;
-    await sender.route("**/api/image-upload", (route) => {
-      uploads++;
+    const uploads = [];
+    await sender.route("**/api/image-upload", async (route) => {
+      const headers = await route.request().allHeaders();
+      uploads.push([headers.origin, headers["x-wavecard-upload"]]);
       return route.fulfill({ json: { url: "https://example.com/photo.webp" } });
     });
-    await sender.locator("details.upload summary").click();
+    await sender.getByText("명함 사진 첨부", { exact: true }).click();
     await sender.getByLabel("명함 사진 선택").setInputFiles({
       name: "test.png",
       mimeType: "image/png",
       buffer: Buffer.from("offline"),
     });
     await sender.waitForTimeout(150);
-    assert.equal(uploads, 0, "Selecting a photo must not publish it");
+    assert.equal(uploads.length, 0, "Selecting a photo must not publish it");
     await button(sender, "공개 업로드").click();
     await button(sender, "첨부 해제").waitFor();
-    assert.equal(uploads, 1);
+    assert.deepEqual(uploads, [[new URL(base).origin, "1"]]);
   }
   await button(sender, "새로 작성").click();
   assert.equal(await button(editor, "기하학").getAttribute("aria-pressed"), "true");

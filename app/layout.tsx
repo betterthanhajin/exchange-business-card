@@ -1,3 +1,5 @@
+import { BotIdClient } from "botid/client";
+import { storageEnabled } from "@/lib/storage/config";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -18,6 +20,17 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
+      {storageEnabled() && process.env.VERCEL === "1" && (
+        <head>
+          <BotIdClient
+            protect={["POST", "DELETE"].map((method) => ({
+              path: "/api/image-upload",
+              method,
+              advancedOptions: { checkLevel: "basic" as const },
+            }))}
+          />
+        </head>
+      )}
       <body className={pretendard.className + " " + geist.variable}>{children}</body>
     </html>
   );

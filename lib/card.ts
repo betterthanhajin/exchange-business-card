@@ -61,7 +61,7 @@ function safeUrl(value: string, photo = false) {
 }
 
 const fields = Object.keys(limits) as (keyof typeof limits)[];
-export function parseCard(input: unknown): Card | null {
+export function parseCard(input: unknown, localDraft = false): Card | null {
   if (typeof input !== "object" || !input) return null;
   const data = input as Record<string, unknown>;
   const card = { ...blank };
@@ -93,7 +93,7 @@ export function parseCard(input: unknown): Card | null {
   )
     return null;
   if (card.email && !/^[^\s@?&#,;:]+@[^\s@?&#,;:]+\.[^\s@?&#,;:]+$/.test(card.email)) return null;
-  if (!(card.phone || card.email || web || card.photo)) return null;
+  if (!localDraft && !(card.phone || card.email || web || card.photo)) return null;
   return { ...card, theme, design, web };
 }
 
