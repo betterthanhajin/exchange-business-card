@@ -61,7 +61,24 @@ export function CardEditor({
     try {
       const body = new FormData();
       body.append("file", file);
-      const res = await fetch("/api/image-upload", { method: "POST", body });
+      const res = await fetch("/api/image-upload", {
+        method: "POST",
+        headers: { "X-Wavecard-Upload": "1" },
+        mode: "same-origin",
+        referrerPolicy: "same-origin",
+        redirect: "error",
+        body,
+      });
+      if (res.status === 429) {
+        const seconds = Number(res.headers.get("retry-after")) || 60;
+        return setError(`업로드 요청이 많아요. ${seconds}초 후에 다시 시도해 주세요.`);
+      }
+      if (res.status === 403)
+        return setError("브라우저를 확인할 수 없어요. 페이지를 새로고침하고 다시 시도해 주세요.");
+      if (res.status === 503)
+        return setError("지금은 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요.");
+      if (res.status === 415)
+        return setError("움직이지 않는 JPG, PNG, WebP 이미지 한 장을 선택해 주세요.");
       if (!res.ok) throw new Error();
       const { url } = await res.json();
       setDraft((d) => ({ ...d, photo: url }));
