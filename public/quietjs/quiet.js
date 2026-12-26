@@ -28,12 +28,6 @@ var Quiet = (function() {
     var readyErrbacks = [];
     var failReason = "";
 
-    // these are used for receiver only
-    var gUM;
-    var audioInput;
-    var audioInputFailedReason = "";
-    var audioInputReadyCallbacks = [];
-    var audioInputFailedCallbacks = [];
     var frameBufferSize = Math.pow(2, 14);
 
     // anti-gc
@@ -67,7 +61,7 @@ var Quiet = (function() {
 
     function resumeAudioContext() {
         if (audioCtx.state === 'suspended') {
-            audioCtx.resume();
+            return audioCtx.resume();
         }
     };
 
@@ -360,7 +354,12 @@ var Quiet = (function() {
         };
 
         var startTransmitter = function () {
-            resumeAudioContext();
+            var resume = resumeAudioContext();
+            if (resume && opts.onError !== undefined) {
+                resume.catch(function(error) {
+                    if (!destroyed) opts.onError(error);
+                });
+            }
             if (destroyed) {
                 return;
             }
@@ -554,93 +553,6 @@ var Quiet = (function() {
         };
     };
 
-    // receiver functions
-
-    function audioInputReady() {
-        var len = audioInputReadyCallbacks.length;
-        for (var i = 0; i < len; i++) {
-            audioInputReadyCallbacks[i]();
-        }
-    };
-
-    function audioInputFailed(reason) {
-        audioInputFailedReason = reason;
-        var len = audioInputFailedCallbacks.length;
-        for (var i = 0; i < len; i++) {
-            audioInputFailedCallbacks[i](audioInputFailedReason);
-        }
-    };
-
-    function addAudioInputReadyCallback(c, errback) {
-        if (errback !== undefined) {
-            if (audioInputFailedReason !== "") {
-                errback(audioInputFailedReason);
-                return
-            }
-            audioInputFailedCallbacks.push(errback);
-        }
-        if (audioInput instanceof MediaStreamAudioSourceNode) {
-            c();
-            return
-        }
-        audioInputReadyCallbacks.push(c);
-    }
-
-    function gUMConstraints() {
-        if (navigator.webkitGetUserMedia !== undefined) {
-            return {
-                audio: {
-                    optional: [
-                      {googAutoGainControl: false},
-                      {googAutoGainControl2: false},
-                      {echoCancellation: false},
-                      {googEchoCancellation: false},
-                      {googEchoCancellation2: false},
-                      {googDAEchoCancellation: false},
-                      {googNoiseSuppression: false},
-                      {googNoiseSuppression2: false},
-                      {googHighpassFilter: false},
-                      {googTypingNoiseDetection: false},
-                      {googAudioMirroring: false}
-                    ]
-                }
-            };
-        }
-        if (navigator.mozGetUserMedia !== undefined) {
-            return {
-                audio: {
-                    echoCancellation: false,
-                    mozAutoGainControl: false,
-                    mozNoiseSuppression: false
-                }
-            };
-
-        }
-        return {
-            audio: {
-                echoCancellation: false
-            }
-        };
-    };
-
-
-    function createAudioInput() {
-        audioInput = 0; // prevent others from trying to create
-        window.setTimeout(function() {
-            gUM.call(navigator, gUMConstraints(),
-                function(e) {
-                    audioInput = audioCtx.createMediaStreamSource(e);
-
-                    // stash a very permanent reference so this isn't collected
-                    window.quiet_receiver_anti_gc = audioInput;
-
-                    audioInputReady();
-                }, function(reason) {
-                    audioInputFailed(reason.name);
-                });
-        }, 0);
-    };
-
     /**
      * @typedef Receiver
      * @type object
@@ -727,33 +639,18 @@ var Quiet = (function() {
             c_profiles = Module.intArrayFromString(profiles);
             c_profile = Module.intArrayFromString(profile);
         }
-        var opt = Module.ccall('quiet_decoder_profile_str', 'pointer', ['array', 'array'], [c_profiles, c_profile]);
-
-        initAudioContext();
-        resumeAudioContext();
-        // quiet does not create an audio input when it starts
-        // getting microphone access requires a permission dialog so only ask for it if we need it
-        if (gUM === undefined) {
-            gUM = (navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia);
-        }
-
-        if (gUM === undefined) {
-            // we couldn't find a suitable getUserMedia, so fail fast
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             if (opts.onCreateFail !== undefined) {
-                opts.onCreateFail("getUserMedia undefined (mic not supported by browser)");
+                opts.onCreateFail("NotSupportedError");
             }
             return;
         }
 
-        if (audioInput === undefined) {
-            createAudioInput()
-        }
-
-        // TODO investigate if this still needs to be placed on window.
-        // seems this was done to keep it from being collected
+        initAudioContext();
+        var resume = resumeAudioContext();
+        var opt = Module.ccall('quiet_decoder_profile_str', 'pointer', ['array', 'array'], [c_profiles, c_profile]);
         var scriptProcessor = audioCtx.createScriptProcessor(16384, 2, 1);
         var idx = receivers_idx;
-        receivers[idx] = scriptProcessor;
         receivers_idx++;
 
         // inform quiet about our local sound card's sample rate so that it can resample to its internal sample rate
@@ -775,7 +672,7 @@ var Quiet = (function() {
             if (destroyed) {
                 return;
             }
-            while (true) {
+            while (!destroyed) {
                 var read = Module.ccall('quiet_decoder_recv', 'number', ['pointer', 'pointer', 'number'], [decoder, frame, frameBufferSize]);
                 if (read === -1) {
                     break;
@@ -853,32 +750,57 @@ var Quiet = (function() {
             window.setTimeout(consume, 0);
         }
 
-        // if this is the first receiver object created, wait for our input node to be created
-        addAudioInputReadyCallback(function() {
-            audioInput.connect(scriptProcessor);
-            if (opts.onCreate !== undefined) {
-                window.setTimeout(opts.onCreate, 0);
-            }
-        }, opts.onCreateFail);
-
-        // more unused nodes in the graph that some browsers insist on having
-        var fakeGain = audioCtx.createGain();
-        fakeGain.value = 0;
-        scriptProcessor.connect(fakeGain);
-        fakeGain.connect(audioCtx.destination);
+        var stream;
+        var source;
+        var quietGain = audioCtx.createGain();
+        quietGain.gain.value = 0;
+        scriptProcessor.connect(quietGain);
+        quietGain.connect(audioCtx.destination);
 
         var destroy = function() {
-            if (destroyed) {
-                return;
-            }
-            fakeGain.disconnect();
+            if (destroyed) return;
+            destroyed = true;
+            if (source) source.disconnect();
+            if (stream) stream.getTracks().forEach(function(track) { track.stop(); });
+            quietGain.disconnect();
             scriptProcessor.disconnect();
+            scriptProcessor.onaudioprocess = null;
             Module.ccall('free', null, ['pointer'], [samples]);
             Module.ccall('free', null, ['pointer'], [frame]);
             Module.ccall('quiet_decoder_destroy', null, ['pointer'], [decoder]);
             delete receivers[idx];
-            destroyed = true;
         };
+
+        var onFailure = function(reason) {
+            if (destroyed) return;
+            destroy();
+            if (opts.onCreateFail !== undefined) {
+                opts.onCreateFail(reason.name || "AudioInputError");
+            }
+        };
+
+        receivers[idx] = destroy;
+        // Request from the explicit user action. A grant can arrive after destroy.
+        try {
+            navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+            }).then(function(input) {
+                if (destroyed) {
+                    input.getTracks().forEach(function(track) { track.stop(); });
+                    return;
+                }
+                stream = input;
+                return Promise.resolve(resume).then(function() {
+                    if (destroyed) return;
+                    source = audioCtx.createMediaStreamSource(stream);
+                    source.connect(scriptProcessor);
+                    if (opts.onCreate !== undefined) opts.onCreate();
+                });
+            }, onFailure).catch(onFailure);
+            if (resume) resume.catch(onFailure);
+        } catch (reason) {
+            onFailure(reason);
+        }
 
         var getAverageDecodeTime = function() {
             if (last_consume_times.length === 0) {
@@ -942,22 +864,10 @@ var Quiet = (function() {
         return tmp.buffer;
     };
 
-    /**
-     * Disconnect quiet.js from its microphone source
-     * This will disconnect quiet.js's microphone fully from all receivers
-     * This is useful to cause the browser to stop displaying the microphone icon
-     * Browser support is limited for disconnecting a single destination, so this
-     * call will disconnect all receivers.
-     * It is highly recommended to call this only after destroying any receivers.
-     * @function disconnect
-     */
+    // End every active receiver and release any streams that arrive later.
     function disconnect() {
-        if (audioInput !== undefined) {
-            audioInput.disconnect();
-            audioInput = undefined;
-            delete window.quiet_receiver_anti_gc;
-        }
-    };
+        Object.keys(receivers).forEach(function(idx) { receivers[idx](); });
+    }
 
     return {
         emscriptenInitialized: onEmscriptenInitialized,
