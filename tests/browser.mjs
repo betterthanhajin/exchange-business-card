@@ -100,10 +100,7 @@ try {
   await button(receiver, "초음파").click();
   await button(receiver, "초음파 받기").waitFor();
   assert.deepEqual(await receiver.evaluate(() => window.requests), []);
-  await button(receiver, "소리 모드로 전환").click();
-  await button(receiver, "소리로 받기").waitFor();
-  assert.deepEqual(await receiver.evaluate(() => window.requests), []);
-  await button(receiver, "초음파로 전환").click();
+  assert.equal(await button(receiver, "소리 모드로 전환").count(), 0);
   await button(receiver, "초음파 받기").click();
   await receiver.getByText(/마이크 권한/).waitFor();
   await button(receiver, "QR 코드").click();

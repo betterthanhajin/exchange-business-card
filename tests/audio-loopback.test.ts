@@ -33,7 +33,10 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
   let processorSize = 0;
   let sampleRate = 48000;
   let decoder: AudioNode | undefined;
-  let encoder: AudioNode | undefined;
+  let left = new Float32Array();
+  let rightChannel = new Float32Array();
+  let endPlayback = () => {};
+  let starts = 0;
   let permissionRequests = 0;
   let trackStops = 0;
   class AudioContext {
@@ -47,14 +50,30 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
       processorSize = size;
       const processor = new AudioNode();
       if (outputs === 1) decoder = processor;
-      else encoder = processor;
+      else assert.fail("sender should schedule one continuous buffer");
       return processor;
     }
     createGain() {
       return new AudioNode();
     }
-    createOscillator() {
-      return new AudioNode();
+    createBuffer(channels: number, length: number, rate: number) {
+      assert.equal(channels, 2);
+      assert.equal(rate, sampleRate);
+      left = new Float32Array(length);
+      rightChannel = new Float32Array(length);
+      return { getChannelData: (channel: number) => (channel ? rightChannel : left) };
+    }
+    createBufferSource() {
+      return {
+        onended: null as (() => void) | null,
+        start() {
+          starts++;
+          endPlayback = () => this.onended?.();
+        },
+        stop() {},
+        connect() {},
+        disconnect() {},
+      };
     }
     createMediaStreamSource() {
       return new AudioNode();
@@ -145,16 +164,26 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
       let cancelReceive = () => {};
       let cancelSend = () => {};
       try {
-        await new Promise<void>((resolve, reject) => {
-          cancelReceive = receiveAudio(
-            resolve,
-            (message) => {
-              received = message;
-            },
-            reject,
-            { mode },
-          );
+        let ready = 0;
+        cancelReceive = receiveAudio(
+          () => {
+            ready++;
+          },
+          (message) => {
+            received = message;
+          },
+          assert.fail,
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(ready, 0, "permission alone does not establish live audio");
+        assert.ok(decoder?.connected);
+        const silence = new Float32Array(processorSize);
+        decoder.onaudioprocess?.({
+          inputBuffer: { getChannelData: () => silence },
+          outputBuffer: { getChannelData: () => silence },
         });
+        while (queue.length) queue.shift()?.();
+        assert.equal(ready, 0);
         cancelSend = sendAudio(
           payload,
           () => {
@@ -163,6 +192,9 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
           assert.fail,
           mode,
         );
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(starts, 1);
+        starts = 0;
         assert.ok(processorSize > 0);
         for (let tick = 0; tick < 200 && (!done || !received); tick++) {
           const samples = new Float32Array(processorSize);
@@ -171,7 +203,10 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
             inputBuffer: { getChannelData: () => samples },
             outputBuffer: { getChannelData: (ch = 0) => (ch === 1 ? right : samples) },
           };
-          if (encoder?.connected) encoder.onaudioprocess?.(event);
+          const start = tick * processorSize;
+          samples.set(left.subarray(start, start + processorSize));
+          right.set(rightChannel.subarray(start, start + processorSize));
+          if (start + processorSize >= left.length) endPlayback();
           if (channel === "audible" && tick === 0) {
             const crossings = samples.reduce(
               (n, x, i) => n + Number(i > 0 && x > 0 && samples[i - 1] <= 0),
@@ -194,6 +229,7 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
           if (decoder?.connected) decoder.onaudioprocess?.(event);
           while (queue.length) queue.shift()?.();
         }
+        assert.equal(ready, 1);
         assert.equal(done, true, "sender flush at " + rate);
         if (received === payload) recovered.push(channel || String(rate));
       } finally {

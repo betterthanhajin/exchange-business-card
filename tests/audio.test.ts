@@ -34,12 +34,14 @@ test("malformed payloads and inconsistent fragments do not produce messages", ()
 test("sending repeats the same transfer and cancellation ignores late completion", () => {
   let destroyed = 0;
   const writes: ArrayBuffer[] = [];
+  const audioSession = { type: "auto" };
   let done = 0;
   let complete = () => {};
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
+      navigator: { audioSession },
       Quiet: {
         transmitter: (options: { onFinish: () => void }) => {
           complete = options.onFinish;
@@ -65,7 +67,10 @@ test("sending repeats the same transfer and cancellation ignores late completion
       },
       assert.fail,
     );
+    const sendingType = audioSession.type;
     cleanup();
+    assert.equal(sendingType, "playback");
+    assert.equal(audioSession.type, "auto");
     assert.equal(writes.length, 2);
     assert.deepEqual(writes[0], writes[1]);
     cleanup();
@@ -80,8 +85,15 @@ test("sending repeats the same transfer and cancellation ignores late completion
       assert.fail,
     );
     complete();
+    assert.equal(audioSession.type, "auto");
     assert.equal(done, 1);
     assert.equal(destroyed, 2);
+    let failed = false;
+    sendAudio("invalid", assert.fail, () => {
+      failed = true;
+    });
+    assert.ok(failed);
+    assert.equal(audioSession.type, "auto");
   } finally {
     if (original) Object.defineProperty(globalThis, "window", original);
     else Reflect.deleteProperty(globalThis, "window");

@@ -7,11 +7,15 @@ type Quiet = {
   transmitter(options: {
     profile: string;
     clampFrame: boolean;
+    buffered: boolean;
     onFinish: () => void;
     onError: (error: Error) => void;
   }): AudioResource & { frameLength: number; transmit(payload: ArrayBuffer): void };
   receiver(options: {
-    profile: string;
+    profiles: AudioMode[];
+    workletURL: string;
+    onInput: () => void;
+    onReceiveFail: () => void;
     onCreate: () => void;
     onReceive: (frame: ArrayBuffer) => void;
     onCreateFail: (name: string) => void;
@@ -89,6 +93,7 @@ type Finish = (callback: () => void) => void;
 function runAttempt(
   start: (finish: Finish) => AudioResource | undefined,
   onError: (error: Error) => void,
+  onCleanup?: () => void,
 ) {
   let active = true;
   let resource: AudioResource | undefined;
@@ -96,7 +101,11 @@ function runAttempt(
     if (!active) return;
     active = false;
     clearTimeout(timer);
-    resource?.destroy();
+    try {
+      resource?.destroy();
+    } finally {
+      onCleanup?.();
+    }
   };
   const finish: Finish = (callback) => {
     if (!active) return;
@@ -115,61 +124,107 @@ function runAttempt(
   return cleanup;
 }
 
+// Request media playback for this gesture on Safari. This never changes system volume.
+function beginPlaybackSession() {
+  const session = (window.navigator as Navigator & { audioSession?: { type: string } })
+    ?.audioSession;
+  if (!session) return;
+  const previous = session.type;
+  try {
+    session.type = "playback";
+  } catch {
+    return; // Some browsers expose a read-only session.
+  }
+  return () => {
+    try {
+      if (session.type === "playback") session.type = previous;
+    } catch {
+      // The page may already be closing.
+    }
+  };
+}
+
 export function sendAudio(
   payload: string,
   onDone: () => void,
   onError: (error: Error) => void,
   mode: AudioMode = "ultrasonic",
 ) {
-  return runAttempt((finish) => {
-    const quiet = getQuiet();
-    const sender = quiet.transmitter({
-      profile: mode,
-      clampFrame: false,
-      onFinish: () => finish(onDone),
-      onError: (error) => finish(() => onError(error)),
-    });
-    try {
-      const id = crypto.getRandomValues(new Uint32Array(1))[0];
-      const frames = framePayload(payload, id, sender.frameLength);
-      const size = frames.reduce((total, frame) => total + frame.byteLength, 0);
-      const bytes = new Uint8Array(size);
-      let offset = 0;
-      for (const frame of frames) {
-        bytes.set(new Uint8Array(frame), offset);
-        offset += frame.byteLength;
+  return runAttempt(
+    (finish) => {
+      const quiet = getQuiet();
+      const sender = quiet.transmitter({
+        profile: mode,
+        clampFrame: false,
+        buffered: true,
+        onFinish: () => finish(onDone),
+        onError: (error) => finish(() => onError(error)),
+      });
+      try {
+        const id = crypto.getRandomValues(new Uint32Array(1))[0];
+        const frames = framePayload(payload, id, sender.frameLength);
+        const size = frames.reduce((total, frame) => total + frame.byteLength, 0);
+        const bytes = new Uint8Array(size);
+        let offset = 0;
+        for (const frame of frames) {
+          bytes.set(new Uint8Array(frame), offset);
+          offset += frame.byteLength;
+        }
+        sender.transmit(bytes.buffer);
+        // Keep the transfer ID so a late listener can fill gaps from the replay.
+        // Separate calls keep the final short frame from swallowing the next header.
+        const replayCount = Math.min(frames.length, FRAME_BUDGET - frames.length);
+        if (replayCount > 0)
+          sender.transmit(bytes.buffer.slice(0, replayCount * sender.frameLength));
+      } catch (error) {
+        sender.destroy();
+        throw error;
       }
-      sender.transmit(bytes.buffer);
-      // Keep the transfer ID so a late listener can fill gaps from the replay.
-      // Separate calls keep the final short frame from swallowing the next header.
-      const replayCount = Math.min(frames.length, FRAME_BUDGET - frames.length);
-      if (replayCount > 0) sender.transmit(bytes.buffer.slice(0, replayCount * sender.frameLength));
-    } catch (error) {
-      sender.destroy();
-      throw error;
-    }
-    return sender;
-  }, onError);
+      return sender;
+    },
+    onError,
+    beginPlaybackSession(),
+  );
 }
 
 export function receiveAudio(
   onReady: () => void,
   onMessage: (payload: string) => void,
   onError: (error: Error) => void,
-  options: { mode?: AudioMode; onProgress?: (received: number, total: number) => void } = {},
+  options: {
+    onPermission?: () => void;
+    onCorrupt?: () => void;
+    onProgress?: (received: number, total: number) => void;
+  } = {},
 ) {
   const assemble = createAssembler(options.onProgress);
-  return runAttempt(
-    (finish) =>
-      getQuiet().receiver({
-        profile: options.mode ?? "ultrasonic",
-        onCreate: onReady,
-        onReceive: (frame) => {
-          const payload = assemble(frame);
-          if (payload) finish(() => onMessage(payload));
-        },
-        onCreateFail: (name) => finish(() => onError(new DOMException("Audio input failed", name))),
-      }),
-    onError,
-  );
+  return runAttempt((finish) => {
+    let inputTimer: ReturnType<typeof setTimeout> | undefined;
+    const fail = (name: string) =>
+      finish(() => onError(new DOMException("Audio input failed", name)));
+    const receiver = getQuiet().receiver({
+      profiles: ["ultrasonic", "audible"],
+      workletURL: ASSET_PREFIX + "wavecard-input.js",
+      onCreate: () => {
+        options.onPermission?.();
+        inputTimer = setTimeout(() => fail("NotReadableError"), 6000);
+      },
+      onInput: () => {
+        clearTimeout(inputTimer);
+        onReady();
+      },
+      onReceiveFail: () => options.onCorrupt?.(),
+      onReceive: (frame) => {
+        const payload = assemble(frame);
+        if (payload) finish(() => onMessage(payload));
+      },
+      onCreateFail: fail,
+    });
+    return {
+      destroy() {
+        clearTimeout(inputTimer);
+        receiver?.destroy();
+      },
+    };
+  }, onError);
 }

@@ -165,6 +165,8 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
   useEffect(() => {
     const exit = () => {
       stop.current?.();
+      setMessage("");
+      setProgress("");
       setPhase((v) => (v === "asking" || v === "active" ? "idle" : v));
     };
     const hide = () => {
@@ -182,14 +184,10 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
   useEffect(() => {
     if (sending || phase !== "active" || progress) return;
     const timer = setTimeout(() => {
-      setProgress(
-        audible
-          ? "신호가 없어요. 양쪽 모두 소리 모드인지 확인하고 다시 보내세요."
-          : "신호가 없어요. 수신을 중지한 뒤 양쪽 모두 소리 모드로 전환해 보세요.",
-      );
+      setProgress("아직 명함 신호가 없어요. 보내는 쪽에서 소리 모드로 전환해 다시 보내세요.");
     }, 9000);
     return () => clearTimeout(timer);
-  }, [audible, phase, sending, progress]);
+  }, [phase, sending, progress]);
 
   function activate() {
     setMessage("");
@@ -200,15 +198,20 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
       setPhase("idle");
       return;
     }
+    let receivedParts = false;
     function fail(error: Error) {
       setPhase("idle");
-      setMessage(
-        !sending && error.name === "NotAllowedError"
-          ? "마이크 권한을 허용한 뒤 다시 시도하세요."
-          : error.name === "TimeoutError"
-            ? "시간이 초과됐어요. 두 기기에서 같은 모드를 선택하고 다시 시도하세요."
-            : "소리 신호를 처리할 수 없어요. QR 코드를 이용해 주세요.",
-      );
+      if (!sending && error.name === "NotAllowedError") {
+        setMessage("마이크 권한을 허용한 뒤 다시 시도하세요.");
+      } else if (!sending && error.name === "NotReadableError") {
+        setMessage("마이크 입력이 없어요. 이어폰 연결을 끊고 받기를 다시 누르세요.");
+      } else if (sending && !audible && error.name === "NotSupportedError") {
+        setMessage("이 출력 장치에서는 초음파를 쓸 수 없어요. 소리 모드로 전환해 주세요.");
+      } else if (error.name === "TimeoutError") {
+        setMessage("시간이 초과됐어요. 받기를 먼저 누르고 다시 보내세요.");
+      } else {
+        setMessage("소리 신호를 처리할 수 없어요. QR 코드를 이용해 주세요.");
+      }
     }
     setPhase(sending ? "active" : "asking");
     stop.current = sending
@@ -222,7 +225,10 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
           mode,
         )
       : receiveAudio(
-          () => setPhase("active"),
+          () => {
+            setMessage("");
+            setPhase("active");
+          },
           (data) => {
             const card = decodeCard(data);
             setPhase("idle");
@@ -231,9 +237,15 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
           },
           fail,
           {
-            mode,
-            onProgress: (received, total) =>
-              setProgress("명함을 받고 있어요. " + received + "/" + total + "조각"),
+            onPermission: () => setMessage("마이크에 소리가 들어오는지 확인하고 있어요."),
+            onCorrupt: () => {
+              if (!receivedParts)
+                setProgress("신호가 일부 끊겼어요. 두 기기를 가까이 두고 다시 보내세요.");
+            },
+            onProgress: (received, total) => {
+              receivedParts = true;
+              setProgress("명함을 받고 있어요. " + received + "/" + total + "조각");
+            },
           },
         );
   }
@@ -245,10 +257,10 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
       return sending
         ? "신호를 보내고 있어요. 두 기기를 가까이 두세요."
         : progress || "수신 준비 완료. 상대방이 지금 보내기를 누르면 돼요.";
-    if (audible) return "양쪽 모두 소리 모드를 선택하세요. 보낼 때 삐 소리가 나요.";
+    if (audible) return "받는 쪽은 그대로 두세요. 보낼 때 삐 소리가 나요.";
     return sending
-      ? "상대방이 수신 준비를 마치면 가까이에서 보내세요. 주변 기기도 받을 수 있어요."
-      : "마이크로 최대 60초간 신호를 받아요. 먼저 받기를 누르세요.";
+      ? "수신 준비가 끝나면 가까이에서 보내세요. 무음 모드에서도 소리가 날 수 있어요."
+      : "마이크로 초음파와 소리 모드를 함께 감지해요. 최대 60초간 기다려요.";
   }
   const label =
     phase === "loading"
@@ -272,7 +284,7 @@ function Audio({ sending, payload, onCard }: Pick<Props, "sending" | "payload" |
           {label}
         </button>
       </div>
-      {phase === "idle" && (
+      {sending && phase === "idle" && (
         <button
           type="button"
           className="text-button"
@@ -305,7 +317,7 @@ export function Exchange(props: Props) {
       {props.paused && (sound || !props.sending) ? (
         <div className="paused" />
       ) : sound ? (
-        <Audio {...props} key={props.payload} />
+        <Audio {...props} key={String(props.sending) + props.payload} />
       ) : props.sending ? (
         <Share key={props.link} {...props} />
       ) : (
