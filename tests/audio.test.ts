@@ -39,27 +39,45 @@ test("sending plays framed data once and cancellation ignores late completion", 
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: { Quiet: {
-      transmitter: (options: { onFinish: () => void }) => {
-        complete = options.onFinish;
-        return {
-          frameLength: 34,
-          transmit: (data: ArrayBuffer) => { wroteBytes += data.byteLength; },
-          destroy: () => { destroyed++; },
-        };
+    value: {
+      Quiet: {
+        transmitter: (options: { onFinish: () => void }) => {
+          complete = options.onFinish;
+          return {
+            frameLength: 34,
+            transmit: (data: ArrayBuffer) => {
+              wroteBytes += data.byteLength;
+            },
+            destroy: () => {
+              destroyed++;
+            },
+          };
+        },
       },
-    } },
+    },
   });
   try {
     const payload = "W1." + "a".repeat(70);
-    const cleanup = sendAudio(payload, () => { done++; }, assert.fail);
+    const cleanup = sendAudio(
+      payload,
+      () => {
+        done++;
+      },
+      assert.fail,
+    );
     assert.ok(wroteBytes > payload.length);
     cleanup();
     cleanup();
     complete();
     assert.equal(done, 0);
     assert.equal(destroyed, 1);
-    sendAudio(payload, () => { done++; }, assert.fail);
+    sendAudio(
+      payload,
+      () => {
+        done++;
+      },
+      assert.fail,
+    );
     complete();
     assert.equal(done, 1);
     assert.equal(destroyed, 2);

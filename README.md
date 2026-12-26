@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Wavecard
 
-## Getting Started
+휴대폰에서 명함을 만들고 QR 코드나 초음파로 교환하는 웹 앱입니다. 기본 기능은 회원 가입이나 API 키 없이 쓸 수 있습니다.
 
-First, run the development server:
+## 명함 교환하기
 
-```bash
+1. **보내기**에서 **명함 편집**을 누르고 이름과 연락처를 입력하세요. 예시 명함으로 먼저 체험해도 됩니다.
+2. **QR 코드**를 상대방에게 보여 주세요. 코드를 누르면 확대하거나 PNG로 저장할 수 있습니다. 떨어져 있다면 링크를 복사해 보내세요.
+3. 받는 사람은 휴대폰 카메라로 코드를 열거나 **받기**에서 QR 이미지 파일을 선택할 수 있습니다.
+4. 받은 명함을 확인한 뒤 **명함첩에 저장**을 누르세요. **연락처 저장**을 누르면 주소록에서 열 수 있는 `.vcf` 파일을 내려받습니다.
+
+### 가까이에서 초음파로 교환하기
+
+두 기기에서 각각 **받기**와 **보내기**를 열고 **초음파**를 선택합니다. 받는 사람이 먼저 **초음파 받기**를 눌러 마이크 사용을 허용하세요. 두 기기를 가까이 놓고 보내는 사람이 **초음파 보내기**를 누릅니다.
+
+- 마이크와 카메라는 HTTPS 또는 localhost에서 사용하세요. 수신을 중지하거나 화면을 벗어나면 사용을 멈춥니다. 초음파는 60초 동안만 기다립니다.
+- QuietJS가 19kHz 대역의 소리로 명함 정보를 나눠 보냅니다. 기기의 스피커, 마이크, 소음 제거 설정에 따라 신호가 들리거나 수신에 실패할 수 있습니다. 이때는 QR 코드를 이용하세요.
+- 전송 완료는 스피커 재생이 끝났다는 뜻입니다. 상대방 화면에 명함이 나타났는지 확인하세요.
+
+## 저장과 공개 범위
+
+- 내 명함과 명함첩은 현재 브라우저의 로컬 저장소에 남습니다. 다른 기기와 동기화되지 않으며 사이트 데이터를 지우면 사라집니다.
+- QR 코드와 공유 링크는 보낼 당시의 정보를 주소의 `#` 뒤에 담습니다. 이 부분은 웹 서버로 전송되지 않지만 링크나 QR 이미지를 가진 사람은 누구나 읽을 수 있습니다. 이미 보낸 명함을 회수하거나 수정할 수 없습니다.
+- 초음파 신호도 주변 기기에서 받을 수 있습니다. 공개할 수 있는 정보만 입력하세요. 모르는 사람의 명함에 담긴 외부 링크는 열기 전에 주소를 확인하세요.
+
+## 로컬 실행
+
+Node.js 22와 npm으로 검증했습니다.
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+[로컬 앱](http://localhost:3000)을 여세요. 휴대폰에서 다른 기기로 QR 코드를 보내려면 두 기기 모두 접속할 수 있는 HTTPS 주소로 열어야 합니다.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 테스트
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```sh
+npm test
+npm run lint
+npm run build
+npm run start
+```
 
-## Learn More
+앱이 실행 중인 상태에서 다른 터미널로 브라우저 테스트를 실행하세요.
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+npx playwright install chromium
+npm run test:browser
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Chrome이 이미 설치돼 있으면 설치 단계를 건너뛰고 `CHROME_CHANNEL=chrome npm run test:browser`를 실행하세요. 다른 포트는 `WAVECARD_URL=http://127.0.0.1:3286`처럼 지정합니다.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+단위 테스트는 실제 QuietJS 코덱의 출력을 가상 마이크로 돌려보냅니다. 브라우저 테스트는 별도 세션 두 개로 명함 작성, QR 파일 교환, 주소록 파일 내려받기, 명함첩과 권한 거절을 확인합니다. 실제 기기의 음향 특성은 두 대로 따로 확인해야 합니다.
 
-## Deploy on Vercel
+## 선택 기능인 사진 첨부
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Cloudflare R2를 연결하려면 서버의 `.env.local`에 다음 값을 설정한 뒤 다시 빌드하세요.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```dotenv
+CLOUDFLARE_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET_NAME=
+STATIC_URL=
+```
+
+`STATIC_URL`은 해당 버킷의 공개 HTTPS 주소입니다. 설정을 생략하면 첨부 항목이 숨겨지고 업로드 API는 503을 반환합니다. 사진을 선택하면 즉시 공개 저장소에 업로드합니다. 서버는 4MB 이하 PNG, JPEG, WebP 이미지를 읽어 WebP로 다시 저장합니다. 명함에는 사진 주소만 담기며 첨부를 해제해도 저장소에 올린 파일은 남습니다.
+
+현재 업로드 경로에는 사용자 인증이나 요청 횟수 제한이 없습니다. 공개 서비스에서 사진 기능을 켜기 전에 접근 제어와 파일 삭제 정책을 마련하세요.

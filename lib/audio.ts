@@ -60,11 +60,17 @@ export function loadAudio(): Promise<void> {
           clearTimeout(timer);
           reject(error);
         };
-        const timer = setTimeout(() => fail(new Error("Quiet initialization timed out")), LOAD_TIMEOUT);
-        quiet.addReadyCallback(() => {
-          clearTimeout(timer);
-          resolve();
-        }, (reason) => fail(new Error(reason)));
+        const timer = setTimeout(
+          () => fail(new Error("Quiet initialization timed out")),
+          LOAD_TIMEOUT,
+        );
+        quiet.addReadyCallback(
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          (reason) => fail(new Error(reason)),
+        );
         void loadScript("quiet-emscripten.js").catch(fail);
       });
     })().catch((error: unknown) => {
@@ -77,7 +83,10 @@ export function loadAudio(): Promise<void> {
 
 type Finish = (callback: () => void) => void;
 
-function runAttempt(start: (finish: Finish) => AudioResource | undefined, onError: (error: Error) => void) {
+function runAttempt(
+  start: (finish: Finish) => AudioResource | undefined,
+  onError: (error: Error) => void,
+) {
   let active = true;
   let resource: AudioResource | undefined;
   const cleanup = () => {
@@ -137,13 +146,17 @@ export function receiveAudio(
   onError: (error: Error) => void,
 ) {
   const assemble = createAssembler();
-  return runAttempt((finish) => getQuiet().receiver({
-    profile: PROFILE,
-    onCreate: onReady,
-    onReceive: (frame) => {
-      const payload = assemble(frame);
-      if (payload) finish(() => onMessage(payload));
-    },
-    onCreateFail: (name) => finish(() => onError(new DOMException("Audio input failed", name))),
-  }), onError);
+  return runAttempt(
+    (finish) =>
+      getQuiet().receiver({
+        profile: PROFILE,
+        onCreate: onReady,
+        onReceive: (frame) => {
+          const payload = assemble(frame);
+          if (payload) finish(() => onMessage(payload));
+        },
+        onCreateFail: (name) => finish(() => onError(new DOMException("Audio input failed", name))),
+      }),
+    onError,
+  );
 }

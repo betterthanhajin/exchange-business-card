@@ -1,117 +1,112 @@
-"use client";
-import React from "react";
-import { FaEnvelope, FaPhone, FaLinkedin, FaGithub } from "react-icons/fa";
+import { Globe, Mail, Phone } from "lucide-react";
+import type { CSSProperties } from "react";
+import { Card, colors } from "@/lib/card";
 
-const BusinessCard = () => {
+export function Mark() {
   return (
-    <div className="card-container">
-      <div className="card">
-        <div className="card-front">
-          {/* <div className="logo">JD</div> */}
-          <h1>Hajin Lee</h1>
-          <p>Frontend Developer</p>
-        </div>
-        <div className="card-back">
-          <ul>
-            <li>
-              <FaEnvelope /> hajin.lee@email.com
-            </li>
-            <li>
-              <FaPhone /> (123) 456-7890
-            </li>
-            <li>
-              <FaLinkedin /> linkedin.com/in/hajin
-            </li>
-            <li>
-              <FaGithub /> github.com/betterthanhajin
-            </li>
-          </ul>
-        </div>
+    <svg viewBox="0 0 40 40" width="36" height="36" fill="none" aria-hidden="true">
+      <path
+        d="M4 16v8m8-16v24m8-29v34m8-29v24m8-16v8"
+        stroke="currentColor"
+        strokeWidth="5.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+// Sweeping ellipses give each print the same continuous, engraved ribbon.
+const rings = Array.from({ length: 106 }, (_, i) => {
+  const t = i / 105;
+  const angle = -36 + 188 * t;
+  const cx = 449 + 84 * Math.sin(t * Math.PI * 2 - 1.1) + 58 * t;
+  const cy = 381 - 432 * t + 72 * Math.sin(t * 2 * Math.PI + 0.35);
+  return (
+    <ellipse
+      key={i}
+      rx="155"
+      ry={(49 + 27 * Math.sin(t * 5)).toFixed(2)}
+      transform={
+        "translate(" + cx.toFixed(2) + " " + cy.toFixed(2) + ") rotate(" + angle.toFixed(2) + ")"
+      }
+    />
+  );
+});
+
+export function BusinessCard({ card }: { card: Card }) {
+  return (
+    <div className="paper" style={{ "--ink": colors[card.theme] } as CSSProperties}>
+      <svg
+        aria-hidden="true"
+        className="ribbon"
+        viewBox="0 0 560 330"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.55"
+      >
+        {rings}
+      </svg>
+      <div className="studio">
+        <svg viewBox="0 0 36 36" aria-hidden="true">
+          {Array.from({ length: 12 }, (_, i) => (
+            <rect
+              key={i}
+              x="16"
+              y="0"
+              width="4"
+              height="14"
+              fill="currentColor"
+              transform={"rotate(" + i * 30 + " 18 18)"}
+            />
+          ))}
+        </svg>
+        <span>{card.company}</span>
       </div>
-      <style jsx>{`
-        .card-container {
-          perspective: 1000px;
-          width: 300px;
-          height: 180px;
-          margin: 50px auto;
-        }
-        .card {
-          width: 100%;
-          height: 100%;
-          position: relative;
-          transition: transform 0.6s;
-          transform-style: preserve-3d;
-        }
-        .card-container:hover .card {
-          transform: rotateY(180deg);
-        }
-        .card-front,
-        .card-back {
-          position: absolute;
-          width: 100%;
-          height: 100%;
-          backface-visibility: hidden;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-          align-items: center;
-          border-radius: 10px;
-          box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        }
-        .card-front {
-          background: linear-gradient(
-            45deg,
-            #ff9a9e 0%,
-            #fad0c4 99%,
-            #fad0c4 100%
-          );
-          color: white;
-        }
-        .card-back {
-          background: white;
-          color: #333;
-          transform: rotateY(180deg);
-        }
-        .logo {
-          font-size: 2em;
-          font-weight: bold;
-          margin-bottom: 10px;
-        }
-        h1 {
-          margin: 0;
-          font-size: 1.5em;
-        }
-        p {
-          margin: 5px 0;
-          font-size: 1em;
-        }
-        ul {
-          list-style-type: none;
-          padding: 0;
-        }
-        li {
-          margin: 10px 0;
-          display: flex;
-          align-items: center;
-        }
-        li svg {
-          margin-right: 10px;
-        }
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-        .card-front > *,
-        .card-back > * {
-          animation: fadeIn 0.5s ease-in-out;
-        }
-      `}</style>
+      <div className="identity">
+        <strong>{card.name || "이름"}</strong>
+        <span>{card.role}</span>
+      </div>
+      <div className="contact-lines">
+        {card.phone && (
+          <div>
+            <Phone />
+            <span>{card.phone}</span>
+          </div>
+        )}
+        {card.email && (
+          <div>
+            <Mail />
+            <span>{card.email}</span>
+          </div>
+        )}
+        {card.web && (
+          <div>
+            <Globe />
+            <span>{card.web.replace(/^https?:\/\//i, "")}</span>
+          </div>
+        )}
+        {card.photo && <div>명함 사진 첨부</div>}
+      </div>
     </div>
   );
-};
+}
 
-export default BusinessCard;
+const labels = ["블루", "차콜", "코랄", "그린", "바이올렛"];
+export function Palette({ value, onChange }: { value: number; onChange: (color: number) => void }) {
+  return (
+    <div className="palette" role="group" aria-label="명함 색상">
+      {colors.map((color, index) => (
+        <button
+          key={color}
+          type="button"
+          aria-label={labels[index]}
+          aria-pressed={value === index}
+          style={{ color }}
+          onClick={() => onChange(index)}
+        >
+          <span />
+        </button>
+      ))}
+    </div>
+  );
+}

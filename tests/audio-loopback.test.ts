@@ -20,8 +20,12 @@ class AudioNode {
   gain = { value: 1 };
   frequency = { value: 0 };
 
-  connect() { this.connected = true; }
-  disconnect() { this.connected = false; }
+  connect() {
+    this.connected = true;
+  }
+  disconnect() {
+    this.connected = false;
+  }
 }
 
 test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone", async () => {
@@ -34,7 +38,9 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
   let trackStops = 0;
   class AudioContext {
     state = "running";
-    get sampleRate() { return sampleRate; }
+    get sampleRate() {
+      return sampleRate;
+    }
     destination = new AudioNode();
 
     createScriptProcessor(size: number, _inputs: number, outputs: number) {
@@ -44,9 +50,15 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
       else encoder = processor;
       return processor;
     }
-    createGain() { return new AudioNode(); }
-    createOscillator() { return new AudioNode(); }
-    createMediaStreamSource() { return new AudioNode(); }
+    createGain() {
+      return new AudioNode();
+    }
+    createOscillator() {
+      return new AudioNode();
+    }
+    createMediaStreamSource() {
+      return new AudioNode();
+    }
   }
 
   class XMLHttpRequest {
@@ -57,7 +69,9 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
     response?: ArrayBuffer;
     onload?: () => void;
     overrideMimeType() {}
-    open(_method: string, url: string) { this.url = url; }
+    open(_method: string, url: string) {
+      this.url = url;
+    }
     send() {
       const data = asset(this.url);
       this.status = 200;
@@ -83,14 +97,27 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
     },
   };
   const context = vm.createContext({
-    AudioContext, XMLHttpRequest, document, console,
+    AudioContext,
+    XMLHttpRequest,
+    document,
+    console,
     setTimeout: (callback: () => void) => queue.push(callback),
-    navigator: { mediaDevices: {
-      getUserMedia() {
-        permissionRequests++;
-        return Promise.resolve({ getTracks: () => [{ stop: () => { trackStops++; } }] });
+    navigator: {
+      mediaDevices: {
+        getUserMedia() {
+          permissionRequests++;
+          return Promise.resolve({
+            getTracks: () => [
+              {
+                stop: () => {
+                  trackStops++;
+                },
+              },
+            ],
+          });
+        },
       },
-    } },
+    },
   });
   context.window = context;
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -112,9 +139,21 @@ test("bundled Quiet modem round-trips ultrasound PCM with a simulated microphone
       let cancelSend = () => {};
       try {
         await new Promise<void>((resolve, reject) => {
-          cancelReceive = receiveAudio(resolve, (message) => { received = message; }, reject);
+          cancelReceive = receiveAudio(
+            resolve,
+            (message) => {
+              received = message;
+            },
+            reject,
+          );
         });
-        cancelSend = sendAudio(payload, () => { done = true; }, assert.fail);
+        cancelSend = sendAudio(
+          payload,
+          () => {
+            done = true;
+          },
+          assert.fail,
+        );
         assert.ok(processorSize > 0);
         for (let tick = 0; tick < 200 && (!done || !received); tick++) {
           const samples = new Float32Array(processorSize);

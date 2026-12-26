@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 import { decodeCard, encodeCard, parseCard, readLink, vCard, type Card } from "../lib/card";
 
 const card: Card = {
-  name: "이,수진", role: "Product Designer", company: "도시;디자인",
-  phone: "+82 10-0000-0000", email: "su@example.com", web: "https://example.com",
-  theme: 2, photo: "",
+  name: "이,수진",
+  role: "Product Designer",
+  company: "도시;디자인",
+  phone: "+82 10-0000-0000",
+  email: "su@example.com",
+  web: "https://example.com",
+  theme: 2,
+  photo: "",
 };
 
 test("UTF-8 contacts round trip through a link or ASCII sound payload", () => {
@@ -15,7 +20,7 @@ test("UTF-8 contacts round trip through a link or ASCII sound payload", () => {
   assert.deepEqual(readLink("https://wave.example/#" + payload), card);
   assert.equal(readLink("javascript:alert(1)#" + payload), null);
   assert.equal(readLink("https://example.com"), null);
-  assert.equal(parseCard({...card, web: "example.com"})?.web, "https://example.com");
+  assert.equal(parseCard({ ...card, web: "example.com" })?.web, "https://example.com");
 });
 
 test("invalid or untrusted data is rejected, including in shared payloads", () => {
@@ -23,14 +28,22 @@ test("invalid or untrusted data is rejected, including in shared payloads", () =
     assert.equal(decodeCard(payload), null);
   }
   for (const change of [
-    {name:" "}, {name:"a".repeat(40)}, {theme:50}, {role: 5}, {phone:"0#*"},
-    {email:"a@b.com\nURL:x"}, {web:"javascript:alert(1)"}, {web:"https://user:pass@host.net"},
-    {photo:"http://host.net/card.jpg"}, {phone:"",email:"",web:""},
-  ]) assert.equal(parseCard({...card, ...change}), null);
+    { name: " " },
+    { name: "a".repeat(40) },
+    { theme: 50 },
+    { role: 5 },
+    { phone: "0#*" },
+    { email: "a@b.com\nURL:x" },
+    { web: "javascript:alert(1)" },
+    { web: "https://user:pass@host.net" },
+    { photo: "http://host.net/card.jpg" },
+    { phone: "", email: "", web: "" },
+  ])
+    assert.equal(parseCard({ ...card, ...change }), null);
 });
 
 test("vCard escapes reserved characters, folds at 75 octets and keeps Korean text intact", () => {
-  const text = vCard({...card, company:"서울의 디자인 회사 ".repeat(4) + ";Lab"});
+  const text = vCard({ ...card, company: "서울의 디자인 회사 ".repeat(4) + ";Lab" });
   assert.ok(text.startsWith("BEGIN:VCARD\r\nVERSION:3.0\r\n"));
   assert.ok(text.endsWith("END:VCARD\r\n"));
   assert.ok(text.includes("FN:이\\,수진\r\n"));
@@ -40,7 +53,13 @@ test("vCard escapes reserved characters, folds at 75 octets and keeps Korean tex
 });
 
 test("photo cards require an HTTPS photo and never embed the image bytes", () => {
-  const photo = {...card,phone:"",email:"",web:"",photo:"https://cdn.example.com/exchange-business-card/id"};
+  const photo = {
+    ...card,
+    phone: "",
+    email: "",
+    web: "",
+    photo: "https://cdn.example.com/exchange-business-card/id",
+  };
   assert.deepEqual(decodeCard(encodeCard(photo)), photo);
-  assert.equal(parseCard({...photo,photo:"data:text/plain,x"}),null);
+  assert.equal(parseCard({ ...photo, photo: "data:text/plain,x" }), null);
 });

@@ -9,20 +9,36 @@ test("Quiet starts capture only on receiver creation, can retry denial, and stop
   let requests = 0;
   let stopped = 0;
   let latest = { resolve: (_: unknown) => {}, reject: (_: unknown) => {} };
-  const stream = { getTracks: () => [{ stop: () => { stopped++; } }] };
+  const stream = {
+    getTracks: () => [
+      {
+        stop: () => {
+          stopped++;
+        },
+      },
+    ],
+  };
   const mediaDevices = {
     getUserMedia() {
       requests++;
-      return new Promise((resolve, reject) => { latest = { resolve, reject }; });
+      return new Promise((resolve, reject) => {
+        latest = { resolve, reject };
+      });
     },
   };
   const node = { connect() {}, disconnect() {}, gain: { value: 1 } };
   class AudioContext {
     state = "running";
     sampleRate = 48000;
-    createScriptProcessor() { return node; }
-    createGain() { return node; }
-    createMediaStreamSource() { return node; }
+    createScriptProcessor() {
+      return node;
+    }
+    createGain() {
+      return node;
+    }
+    createMediaStreamSource() {
+      return node;
+    }
   }
   const sandbox = { navigator: { mediaDevices }, AudioContext, setTimeout, window: {} };
   sandbox.window = sandbox;
@@ -35,8 +51,12 @@ test("Quiet starts capture only on receiver creation, can retry denial, and stop
   const options = {
     profile: {},
     onReceive: () => assert.fail("Unexpected decode"),
-    onCreate: () => { ready++; },
-    onCreateFail: (name: string) => { failures.push(name); },
+    onCreate: () => {
+      ready++;
+    },
+    onCreateFail: (name: string) => {
+      failures.push(name);
+    },
   };
   assert.equal(requests, 0);
   context.Quiet.receiver(options);
