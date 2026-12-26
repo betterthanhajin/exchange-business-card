@@ -109,6 +109,12 @@ try {
   await offline.locator("dialog canvas").waitFor();
   await capture(offline, "offline");
   await button(offline, "닫기").click();
+  await button(offline, "명함 이미지 저장").click();
+  const image = offline.getByRole("img", { name: "내 명함 이미지" });
+  await image.waitFor();
+  await image.evaluate((img) => img.decode());
+  assert.equal(await image.evaluate((img) => img.naturalWidth), 1680);
+  await button(offline, "닫기").click();
   await app.setOffline(false);
   await offline.goto(link);
   await offline.getByRole("dialog", { name: "받은 명함" }).waitFor();
