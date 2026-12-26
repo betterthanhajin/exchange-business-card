@@ -28,12 +28,6 @@ var Quiet = (function() {
     var readyErrbacks = [];
     var failReason = "";
 
-    // these are used for receiver only
-    var gUM;
-    var audioInput;
-    var audioInputFailedReason = "";
-    var audioInputReadyCallbacks = [];
-    var audioInputFailedCallbacks = [];
     var frameBufferSize = Math.pow(2, 14);
 
     // anti-gc
@@ -60,14 +54,14 @@ var Quiet = (function() {
     };
 
     function initAudioContext() {
-        if (audioCtx === undefined) {
+        if (!audioCtx || audioCtx.state === 'closed') {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         }
     };
 
     function resumeAudioContext() {
-        if (audioCtx.state === 'suspended') {
-            audioCtx.resume();
+        if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
+            return audioCtx.resume();
         }
     };
 
@@ -99,7 +93,7 @@ var Quiet = (function() {
 
     function onEmscriptenLocateFile(path, prefix) {
         if (path.endsWith(".mem")) {
-            return memoryInitializerPrefixURL + path;
+            return memoryInitializerPrefix + path;
         }
 
         return prefix + path;
@@ -139,7 +133,7 @@ var Quiet = (function() {
     };
 
     function setMemoryInitializerPrefix(prefix) {
-        memoryInitializerPrefixURL = prefix;
+        memoryInitializerPrefix = prefix;
     };
 
     function setLibfecPrefix(prefix) {
@@ -272,6 +266,7 @@ var Quiet = (function() {
      *   transmit throughput. if the user calls transmit multiple times before waiting for
      *   onEnqueue, then onEnqueue will be called only once after all of the data has been
      *   played out
+     * @param {boolean} [opts.buffered] - render a bounded batch of frames before playback.
      * @param {boolean} [clampFrame] - Prevent frames from overlapping sample blocks.
      *   Web Audio collects sound samples in blocks, and the browser ensures that each
      *   block plays out smoothly and atomically. However, it is possible for playback
@@ -301,6 +296,9 @@ var Quiet = (function() {
         }
 
         initAudioContext();
+        if (opts.buffered && profile === 'ultrasonic' && audioCtx.sampleRate < 42000) {
+            throw new DOMException('Output cannot carry ultrasound', 'NotSupportedError');
+        }
         var done = opts.onFinish;
 
         var opt = Module.ccall('quiet_encoder_profile_str', 'pointer', ['array', 'array'], [c_profiles, c_profile]);
@@ -343,12 +341,13 @@ var Quiet = (function() {
 
         var onaudioprocess = function(e) {
             var output_l = e.outputBuffer.getChannelData(0);
+            var output_r = e.outputBuffer.getChannelData(1);
 
             if (played === true) {
                 // we've already played what's in sample_view, and it hasn't been
                 //   rewritten for whatever reason, so just play out silence
                 for (var i = 0; i < sampleBufferSize; i++) {
-                    output_l[i] = 0;
+                    output_l[i] = output_r[i] = 0;
                 }
                 return;
             }
@@ -356,11 +355,17 @@ var Quiet = (function() {
             played = true;
 
             output_l.set(sample_view);
+            output_r.set(sample_view);
             window.setTimeout(writebuf, 0);
         };
 
         var startTransmitter = function () {
-            resumeAudioContext();
+            var resume = resumeAudioContext();
+            if (resume && opts.onError !== undefined) {
+                resume.catch(function(error) {
+                    if (!destroyed) opts.onError(error);
+                });
+            }
             if (destroyed) {
                 return;
             }
@@ -369,7 +374,7 @@ var Quiet = (function() {
                 // user action
                 var script_processor = (audioCtx.createScriptProcessor || audioCtx.createJavaScriptNode);
                 // we want a single input because some implementations will not run a node without some kind of source
-                // we want two outputs so that we can explicitly silence the right channel and no mixing will occur
+                // A phone may route either output to its main speaker. Mirror both channels.
                 transmitter = script_processor.call(audioCtx, sampleBufferSize, 1, 2);
                 transmitter.onaudioprocess = onaudioprocess;
                 // put an input node on the graph. some browsers require this to run our script processor
@@ -414,10 +419,7 @@ var Quiet = (function() {
         // writebuf calls _send and _emit on the encoder
         // first we push as much payload as will fit into encoder's tx queue
         // then we create the next sample block (if played = true)
-        var writebuf = function() {
-            if (destroyed) {
-                return;
-            }
+        var enqueue = function() {
             // fill as much of quiet's transmit queue as possible
             var frame_available = false;
             var frame_written = false;
@@ -447,7 +449,13 @@ var Quiet = (function() {
                 }
             }
 
-            if (frame_available === true && running === false) {
+            return frame_available;
+        };
+
+        var writebuf = function() {
+            if (destroyed) return;
+            var frame_available = enqueue();
+            if (frame_available && !running) {
                 startTransmitter();
             }
 
@@ -504,6 +512,59 @@ var Quiet = (function() {
 
         };
 
+        // A single AudioBuffer avoids timer/GC gaps inside 34-byte frames on mobile.
+        // Wavecard queues the original and its replay in the same user gesture.
+        var scheduled = false;
+        var playback;
+        function playBatch() {
+            if (destroyed) return;
+            scheduled = false;
+            var blocks = [];
+            var length = 0;
+            while (true) {
+                enqueue();
+                var count = Module.ccall('quiet_encoder_emit', 'number',
+                    ['pointer', 'pointer', 'number'], [encoder, samples, sampleBufferSize]);
+                if (count <= 0) {
+                    if (payload.length || !length) throw new Error('Quiet encoder stalled');
+                    break;
+                }
+                length += count;
+                if (length > audioCtx.sampleRate * 60) throw new Error('Audio batch too long');
+                blocks.push(sample_view.slice(0, count));
+            }
+            var buffer = audioCtx.createBuffer(2, length, audioCtx.sampleRate);
+            var left = buffer.getChannelData(0);
+            var offset = 0;
+            blocks.forEach(function(block) {
+                left.set(block, offset);
+                offset += block.length;
+            });
+            buffer.getChannelData(1).set(left);
+            playback = audioCtx.createBufferSource();
+            playback.buffer = buffer;
+            playback.onended = function() {
+                if (destroyed) return;
+                playback.disconnect();
+                playback = undefined;
+                if (payload.length) {
+                    scheduleBatch();
+                } else if (done) {
+                    done();
+                }
+            };
+            playback.connect(audioCtx.destination);
+            playback.start();
+        }
+
+        function scheduleBatch() {
+            if (scheduled || playback) return;
+            scheduled = true;
+            Promise.resolve(resumeAudioContext()).then(playBatch).catch(function(error) {
+                if (!destroyed && opts.onError) opts.onError(error);
+            });
+        }
+
         var transmit = function(buf) {
             if (destroyed) {
                 return;
@@ -514,8 +575,8 @@ var Quiet = (function() {
                 i += frame.byteLength;
                 payload.push(frame);
             }
-            // now do an update. this may or may not write samples
-            writebuf();
+            if (opts.buffered) scheduleBatch();
+            else writebuf();
         };
 
         var destroy = function() {
@@ -524,6 +585,12 @@ var Quiet = (function() {
             }
             Module.ccall('free', null, ['pointer'], [samples]);
             Module.ccall('quiet_encoder_destroy', null, ['pointer'], [encoder]);
+            if (playback) {
+                playback.onended = null;
+                playback.stop();
+                playback.disconnect();
+                playback = undefined;
+            }
             if (running === true) {
                 stopTransmitter();
             }
@@ -552,93 +619,6 @@ var Quiet = (function() {
             getAverageEncodeTime: getAverageEncodeTime,
             getProfile: getProfile
         };
-    };
-
-    // receiver functions
-
-    function audioInputReady() {
-        var len = audioInputReadyCallbacks.length;
-        for (var i = 0; i < len; i++) {
-            audioInputReadyCallbacks[i]();
-        }
-    };
-
-    function audioInputFailed(reason) {
-        audioInputFailedReason = reason;
-        var len = audioInputFailedCallbacks.length;
-        for (var i = 0; i < len; i++) {
-            audioInputFailedCallbacks[i](audioInputFailedReason);
-        }
-    };
-
-    function addAudioInputReadyCallback(c, errback) {
-        if (errback !== undefined) {
-            if (audioInputFailedReason !== "") {
-                errback(audioInputFailedReason);
-                return
-            }
-            audioInputFailedCallbacks.push(errback);
-        }
-        if (audioInput instanceof MediaStreamAudioSourceNode) {
-            c();
-            return
-        }
-        audioInputReadyCallbacks.push(c);
-    }
-
-    function gUMConstraints() {
-        if (navigator.webkitGetUserMedia !== undefined) {
-            return {
-                audio: {
-                    optional: [
-                      {googAutoGainControl: false},
-                      {googAutoGainControl2: false},
-                      {echoCancellation: false},
-                      {googEchoCancellation: false},
-                      {googEchoCancellation2: false},
-                      {googDAEchoCancellation: false},
-                      {googNoiseSuppression: false},
-                      {googNoiseSuppression2: false},
-                      {googHighpassFilter: false},
-                      {googTypingNoiseDetection: false},
-                      {googAudioMirroring: false}
-                    ]
-                }
-            };
-        }
-        if (navigator.mozGetUserMedia !== undefined) {
-            return {
-                audio: {
-                    echoCancellation: false,
-                    mozAutoGainControl: false,
-                    mozNoiseSuppression: false
-                }
-            };
-
-        }
-        return {
-            audio: {
-                echoCancellation: false
-            }
-        };
-    };
-
-
-    function createAudioInput() {
-        audioInput = 0; // prevent others from trying to create
-        window.setTimeout(function() {
-            gUM.call(navigator, gUMConstraints(),
-                function(e) {
-                    audioInput = audioCtx.createMediaStreamSource(e);
-
-                    // stash a very permanent reference so this isn't collected
-                    window.quiet_receiver_anti_gc = audioInput;
-
-                    audioInputReady();
-                }, function(reason) {
-                    audioInputFailed(reason.name);
-                });
-        }, 0);
     };
 
     /**
@@ -709,7 +689,10 @@ var Quiet = (function() {
      * @param {object} opts - receiver params
      * @param {string|object} opts.profile - name of profile to use, must be a key in quiet-profiles.json OR an object which contains a complete profile
      * @param {onReceive} opts.onReceive - callback which receiver will call to send user received data
-     * @param {function} [opts.onCreate] - callback to notify user that receiver has been created and is ready to receive. if the user needs to grant permission to use the microphone, this callback fires after that permission is granted.
+     * @param {function} [opts.onCreate] - called when microphone permission is granted.
+     * @param {function} [opts.onInput] - called once on the first non-silent audio block.
+     * @param {string[]} [opts.profiles] - profiles to decode from a single microphone.
+     * @param {string} [opts.workletURL] - optional audio input worklet module.
      * @param {onReceiverCreateFail} [opts.onCreateFail] - callback to notify user that receiver could not be created
      * @param {onReceiveFail} [opts.onReceiveFail] - callback to notify user that receiver received corrupted data
      * @param {onReceiverStatsUpdate} [opts.onReceiverStatsUpdate] - callback to notify user with new decode stats
@@ -718,7 +701,139 @@ var Quiet = (function() {
      * receiver({profile: "robust", onReceive: function(payload) { console.log("received chunk of data: " + Quiet.ab2str(payload)); }});
      */
     function receiver(opts) {
-        var profile = opts.profile;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            if (opts.onCreateFail) opts.onCreateFail("NotSupportedError");
+            return;
+        }
+
+        initAudioContext();
+        var idx = receivers_idx++;
+        var destroyed = false;
+        var live = false;
+        var stream, source, processor;
+        var decoders = [];
+
+        function inputEnded() {
+            onFailure({ name: "NotReadableError" });
+        }
+
+        function destroy() {
+            if (destroyed) return;
+            destroyed = true;
+            if (source) source.disconnect();
+            if (stream) stream.getTracks().forEach(function(track) {
+                if (track.removeEventListener) track.removeEventListener("ended", inputEnded);
+                track.stop();
+            });
+            if (processor) {
+                processor.disconnect();
+                if (processor.port) {
+                    processor.port.onmessage = null;
+                    processor.port.close();
+                    processor.onprocessorerror = null;
+                } else {
+                    processor.onaudioprocess = null;
+                }
+            }
+            decoders.forEach(function(decoder) { decoder.destroy(); });
+            delete receivers[idx];
+        }
+
+        function onFailure(reason) {
+            if (destroyed) return;
+            destroy();
+            if (opts.onCreateFail) opts.onCreateFail(reason.name || "AudioInputError");
+        }
+
+        function consume(input) {
+            if (destroyed) return;
+            if (!live && input.some(function(value) { return Math.abs(value) > 1e-7; })) {
+                live = true;
+                if (opts.onInput) opts.onInput();
+            }
+            decoders.forEach(function(decoder) { decoder.consume(input); });
+        }
+
+        async function connect(input) {
+            if (destroyed) {
+                input.getTracks().forEach(function(track) { track.stop(); });
+                return;
+            }
+            stream = input;
+            stream.getTracks().forEach(function(track) {
+                if (track.addEventListener) track.addEventListener("ended", inputEnded);
+            });
+            if (opts.onCreate) opts.onCreate();
+
+            // The permission sheet can interrupt Web Audio or change its sample rate.
+            // Resume again before building the decoders for the active route.
+            await resumeAudioContext();
+            if (destroyed) return;
+            source = audioCtx.createMediaStreamSource(stream);
+            if (opts.workletURL && audioCtx.audioWorklet && window.AudioWorkletNode) {
+                try {
+                    await loadInputWorklet(opts.workletURL);
+                    if (destroyed) return;
+                    processor = new window.AudioWorkletNode(audioCtx, 'wavecard-input', {
+                        channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1]
+                    });
+                    processor.port.onmessage = function(event) { consume(event.data); };
+                    processor.onprocessorerror = inputEnded;
+                } catch (error) {
+                    if (destroyed) return;
+                    // Older WebKit versions can expose audioWorklet but reject the module.
+                }
+            }
+            if (!processor) {
+                processor = audioCtx.createScriptProcessor(sampleBufferSize, 1, 1);
+                processor.onaudioprocess = function(event) {
+                    consume(event.inputBuffer.getChannelData(0));
+                };
+            }
+            // One microphone feeds independent decoders. Neither writes to its output.
+            var modes = opts.profiles || [opts.profile];
+            modes.forEach(function(profile) {
+                if (profile !== 'ultrasonic' || audioCtx.sampleRate >= 42000) {
+                    decoders.push(createDecoder(profile, opts));
+                }
+            });
+            if (!decoders.length) throw new DOMException('Unsupported sample rate', 'NotSupportedError');
+            source.connect(processor);
+            processor.connect(audioCtx.destination);
+        }
+
+        receivers[idx] = destroy;
+        try {
+            var resume = resumeAudioContext();
+            if (resume) resume.catch(onFailure);
+            navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+            }).then(connect, onFailure).catch(onFailure);
+        } catch (reason) {
+            onFailure(reason);
+        }
+        return {
+            destroy: destroy,
+            getAverageDecodeTime: function() {
+                return decoders.reduce(function(sum, decoder) { return sum + decoder.getAverageDecodeTime(); }, 0);
+            }
+        };
+    }
+
+    var workletContext;
+    var workletReady;
+    function loadInputWorklet(url) {
+        if (audioCtx !== workletContext || !workletReady) {
+            workletContext = audioCtx;
+            workletReady = audioCtx.audioWorklet.addModule(url).catch(function(error) {
+                workletReady = undefined;
+                throw error;
+            });
+        }
+        return workletReady;
+    }
+
+    function createDecoder(profile, opts) {
         var c_profiles, c_profile;
         if (typeof profile === 'object') {
             c_profiles = Module.intArrayFromString(JSON.stringify({"profile": profile}));
@@ -728,33 +843,6 @@ var Quiet = (function() {
             c_profile = Module.intArrayFromString(profile);
         }
         var opt = Module.ccall('quiet_decoder_profile_str', 'pointer', ['array', 'array'], [c_profiles, c_profile]);
-
-        initAudioContext();
-        resumeAudioContext();
-        // quiet does not create an audio input when it starts
-        // getting microphone access requires a permission dialog so only ask for it if we need it
-        if (gUM === undefined) {
-            gUM = (navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia);
-        }
-
-        if (gUM === undefined) {
-            // we couldn't find a suitable getUserMedia, so fail fast
-            if (opts.onCreateFail !== undefined) {
-                opts.onCreateFail("getUserMedia undefined (mic not supported by browser)");
-            }
-            return;
-        }
-
-        if (audioInput === undefined) {
-            createAudioInput()
-        }
-
-        // TODO investigate if this still needs to be placed on window.
-        // seems this was done to keep it from being collected
-        var scriptProcessor = audioCtx.createScriptProcessor(16384, 2, 1);
-        var idx = receivers_idx;
-        receivers[idx] = scriptProcessor;
-        receivers_idx++;
 
         // inform quiet about our local sound card's sample rate so that it can resample to its internal sample rate
         var decoder = Module.ccall('quiet_decoder_create', 'pointer', ['pointer', 'number'], [opt, audioCtx.sampleRate]);
@@ -775,7 +863,7 @@ var Quiet = (function() {
             if (destroyed) {
                 return;
             }
-            while (true) {
+            while (!destroyed) {
                 var read = Module.ccall('quiet_decoder_recv', 'number', ['pointer', 'pointer', 'number'], [decoder, frame, frameBufferSize]);
                 if (read === -1) {
                     break;
@@ -789,12 +877,14 @@ var Quiet = (function() {
         var lastChecksumFailCount = 0;
         var last_consume_times = [];
         var num_consume_times = 3;
-        var consume = function() {
+        var consume = function(input) {
             if (destroyed) {
                 return;
             }
+            // Consume before the next callback can overwrite this shared PCM buffer.
+            Module.HEAPF32.set(input, samples / 4);
             var before = new Date();
-            Module.ccall('quiet_decoder_consume', 'number', ['pointer', 'pointer', 'number'], [decoder, samples, sampleBufferSize]);
+            Module.ccall('quiet_decoder_consume', 'number', ['pointer', 'pointer', 'number'], [decoder, samples, input.length]);
             var after = new Date();
 
             last_consume_times.unshift(after - before);
@@ -802,11 +892,11 @@ var Quiet = (function() {
                 last_consume_times.pop();
             }
 
-            window.setTimeout(readbuf, 0);
+
 
             var currentChecksumFailCount = Module.ccall('quiet_decoder_checksum_fails', 'number', ['pointer'], [decoder]);
             if ((opts.onReceiveFail !== undefined) && (currentChecksumFailCount > lastChecksumFailCount)) {
-                window.setTimeout(function() { opts.onReceiveFail(currentChecksumFailCount); }, 0);
+                window.setTimeout(function() { if (!destroyed) opts.onReceiveFail(currentChecksumFailCount); }, 0);
             }
             lastChecksumFailCount = currentChecksumFailCount;
 
@@ -840,46 +930,8 @@ var Quiet = (function() {
                 }
                 opts.onReceiverStatsUpdate(stats);
             }
-        }
-
-        scriptProcessor.onaudioprocess = function(e) {
-            if (destroyed) {
-                return;
-            }
-            var input = e.inputBuffer.getChannelData(0);
-            var sample_view = Module.HEAPF32.subarray(samples/4, samples/4 + sampleBufferSize);
-            sample_view.set(input);
-
-            window.setTimeout(consume, 0);
-        }
-
-        // if this is the first receiver object created, wait for our input node to be created
-        addAudioInputReadyCallback(function() {
-            audioInput.connect(scriptProcessor);
-            if (opts.onCreate !== undefined) {
-                window.setTimeout(opts.onCreate, 0);
-            }
-        }, opts.onCreateFail);
-
-        // more unused nodes in the graph that some browsers insist on having
-        var fakeGain = audioCtx.createGain();
-        fakeGain.value = 0;
-        scriptProcessor.connect(fakeGain);
-        fakeGain.connect(audioCtx.destination);
-
-        var destroy = function() {
-            if (destroyed) {
-                return;
-            }
-            fakeGain.disconnect();
-            scriptProcessor.disconnect();
-            Module.ccall('free', null, ['pointer'], [samples]);
-            Module.ccall('free', null, ['pointer'], [frame]);
-            Module.ccall('quiet_decoder_destroy', null, ['pointer'], [decoder]);
-            delete receivers[idx];
-            destroyed = true;
+            readbuf();
         };
-
         var getAverageDecodeTime = function() {
             if (last_consume_times.length === 0) {
                 return 0;
@@ -892,9 +944,16 @@ var Quiet = (function() {
         };
 
         return {
-            destroy: destroy,
+            destroy: function() {
+                if (destroyed) return;
+                destroyed = true;
+                Module.ccall('free', null, ['pointer'], [samples]);
+                Module.ccall('free', null, ['pointer'], [frame]);
+                Module.ccall('quiet_decoder_destroy', null, ['pointer'], [decoder]);
+            },
+            consume: consume,
             getAverageDecodeTime: getAverageDecodeTime
-        }
+        };
     };
 
     /**
@@ -942,22 +1001,10 @@ var Quiet = (function() {
         return tmp.buffer;
     };
 
-    /**
-     * Disconnect quiet.js from its microphone source
-     * This will disconnect quiet.js's microphone fully from all receivers
-     * This is useful to cause the browser to stop displaying the microphone icon
-     * Browser support is limited for disconnecting a single destination, so this
-     * call will disconnect all receivers.
-     * It is highly recommended to call this only after destroying any receivers.
-     * @function disconnect
-     */
+    // End every active receiver and release any streams that arrive later.
     function disconnect() {
-        if (audioInput !== undefined) {
-            audioInput.disconnect();
-            audioInput = undefined;
-            delete window.quiet_receiver_anti_gc;
-        }
-    };
+        Object.keys(receivers).forEach(function(idx) { receivers[idx](); });
+    }
 
     return {
         emscriptenInitialized: onEmscriptenInitialized,

@@ -4,10 +4,10 @@
         "inner_fec_scheme": "v27",
         "outer_fec_scheme": "none",
         "mod_scheme": "gmsk",
-        "frame_length": 25,
+        "frame_length": 34,
         "modulation": {
             "center_frequency": 4200,
-            "gain": 0.15
+            "gain": 0.04
         },
         "interpolation": {
             "shape": "kaiser",
@@ -158,7 +158,7 @@
       "frame_length": 34,
       "modulation": {
         "center_frequency": 19000,
-        "gain": 0.02
+        "gain": 0.06
       },
       "interpolation": {
         "shape": "rrcos",

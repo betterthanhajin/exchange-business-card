@@ -1,34 +1,63 @@
-// app/api/image-upload/route.ts
+import sharp from "sharp";
+import { storageEnabled } from "@/lib/storage/config";
 import { uploadImageFile } from "@/lib/storage/r2Client";
 
-// Vercel에서 최대 30초 동안 API를 실행하도록 요청하는 상수
 export const maxDuration = 30;
+const MAX_FILE = 4 * 1024 * 1024;
+const MAX_BODY = MAX_FILE + 64 * 1024;
+
+function error(status: number, message: string) {
+  return Response.json({ error: message }, { status });
+}
+
+async function readFile(request: Request) {
+  if (!request.body || !request.headers.get("content-type")?.startsWith("multipart/form-data"))
+    return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const form = await new Response(new Blob(chunks), { headers: request.headers }).formData();
+  return form.get("file");
+}
 
 export async function POST(request: Request) {
+  if (!storageEnabled()) return error(503, "Photo storage is disabled");
+  if (Number(request.headers.get("content-length")) > MAX_BODY)
+    return error(413, "Upload too large");
+  const file = await readFile(request).catch(() => null);
+  if (!(file instanceof Blob) || !file.size) return error(400, "Invalid file");
+  if (file.size > MAX_FILE) return error(413, "Upload too large");
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type))
+    return error(415, "Unsupported format");
+
+  let image: Buffer;
   try {
-    // FormData에서 파일 추출
-    const formData = await request.formData();
-    const file = formData.get("file") as File;
+    const input = sharp(await file.arrayBuffer(), { limitInputPixels: 25_000_000 });
+    const info = await input.metadata();
+    if (file.type !== "image/" + info.format) return error(415, "Incorrect format");
+    image = await input
+      .rotate()
+      .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 90 })
+      .toBuffer();
+  } catch {
+    return error(415, "Invalid image");
+  }
 
-    if (!file) {
-      return Response.json({ error: "No file provided" }, { status: 400 });
-    }
-
-    // 파일 업로드 처리
-    const buffer = await file.arrayBuffer();
-    const responseOfR2 = await uploadImageFile({
-      buffer,
-      folder: "exchange-business-card",
-      compress: false,
-    });
-
-    // 성공 응답 반환
-    return Response.json({
-      success: true,
-      url: responseOfR2,
-    });
-  } catch (error) {
-    console.error("Error uploading image:", error);
-    return Response.json({ error: "Failed to upload image" }, { status: 500 });
+  try {
+    const url = await uploadImageFile(image);
+    return Response.json({ success: true, url });
+  } catch {
+    return error(502, "Photo storage unavailable");
   }
 }

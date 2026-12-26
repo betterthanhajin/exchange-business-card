@@ -1,13 +1,6 @@
-import RainEffect from "@/components/RainEffect";
+import Workspace from "@/components/Workspace";
+import { storageEnabled } from "@/lib/storage/config";
 
 export default function Home() {
-  return (
-    <>
-      <div className="flex flex-col gap-72 items-center justify-center min-h-screen p-8">
-        <div>
-          <RainEffect />
-        </div>
-      </div>
-    </>
-  );
+  return <Workspace photosEnabled={storageEnabled()} />;
 }

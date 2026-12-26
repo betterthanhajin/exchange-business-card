@@ -6,29 +6,38 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "tsx --test tests/*.test.ts",
+    "test:browser": "node tests/browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.30.1",
     "@aws-sdk/client-s3": "^3.703.0",
+    "@jsquash/webp": "^1.5.0",
     "dotenv": "^16.4.5",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.454.0",
-    "next": "14.2.8",
+    "nanoid": "^3.3.11",
+    "next": "14.2.35",
+    "pretendard": "^1.3.9",
+    "qrcode.react": "^4.2.0",
     "react": "^18",
     "react-dom": "^18",
-    "react-icons": "^5.3.0",
-    "sharp": "^0.33.5",
-    "three": "^0.168.0"
+    "sharp": "^0.33.5"
   },
   "devDependencies": {
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
-    "@types/three": "^0.168.0",
     "eslint": "^8",
-    "eslint-config-next": "14.2.8",
+    "eslint-config-next": "14.2.35",
+    "playwright": "^1.66.1",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
+    "tsx": "^4.20.0",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
